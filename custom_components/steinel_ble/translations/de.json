@@ -13,33 +13,52 @@
     "step": {
       "bluetooth_confirm": {
         "description": "{name} ({address}) einrichten. Das Gerät wird beim Start der Integration provisioniert. Für eine Provisionierung ohne OOB das Feld leer lassen.",
-        "data": {"static_oob": "Statischer OOB-Schlüssel (optional)", "existing_mesh": "Mesh beibehalten: STEINEL-App-JSON importieren"},
+        "data": {
+          "static_oob": "Statischer OOB-Schlüssel (optional)",
+          "existing_mesh": "Mesh beibehalten: STEINEL-App-JSON importieren"
+        },
         "title": "Steinel-Connect-Gerät einrichten"
       },
       "reset_help": {
         "description": "{name} ({address}) gehört bereits zu einem Mesh. Aktiviere unten den JSON-Import, um die Einstellungen beizubehalten; ein Reset oder Aus- und Einschalten ist dafür nicht nötig. Andernfalls: STEINEL-App und andere Bluetooth-Clients schließen, die Lampe kurz vom Strom trennen, wieder einschalten und dieses Formular sofort absenden. Die Integration setzt die Lampe dann zurück und provisioniert sie neu.",
-        "data": {"static_oob": "Statischer OOB-Schlüssel (optional)", "existing_mesh": "Mesh beibehalten: STEINEL-App-JSON importieren"},
+        "data": {
+          "static_oob": "Statischer OOB-Schlüssel (optional)",
+          "existing_mesh": "Mesh beibehalten: STEINEL-App-JSON importieren"
+        },
         "title": "Lampe für Mesh-Reset vorbereiten"
       },
       "user": {
         "description": "Ein gefundenes Steinel-Bluetooth-Mesh-Gerät auswählen oder dessen Bluetooth-Adresse eingeben.",
-        "data": {"address": "Bluetooth-Adresse", "static_oob": "Statischer OOB-Schlüssel (optional)", "existing_mesh": "Mesh beibehalten: STEINEL-App-JSON importieren"},
+        "data": {
+          "address": "Bluetooth-Adresse",
+          "static_oob": "Statischer OOB-Schlüssel (optional)",
+          "existing_mesh": "Mesh beibehalten: STEINEL-App-JSON importieren"
+        },
         "title": "Steinel-Connect-Gerät hinzufügen"
       },
       "mesh_import": {
         "title": "Vorhandenes STEINEL-Mesh importieren",
         "description": "Den Inhalt der aus der STEINEL-Connect-App exportierten JSON-Datei einfügen. Reset und Provisionierung werden übersprungen; Gruppen, Szenen und Sensoreinstellungen bleiben erhalten. Gespeichert werden nur die Schlüssel und gebundenen Modelle des ausgewählten Geräts. Die App schließen, während Home Assistant per Bluetooth verbindet.",
-        "data": {"mesh_json": "STEINEL-Mesh-JSON"}
+        "data": {
+          "mesh_json": "STEINEL-Mesh-JSON"
+        }
       },
       "mesh_node": {
         "title": "Exportiertes Gerät auswählen",
         "description": "Das Gerät auswählen, das zur zuvor eingegebenen Bluetooth-Adresse gehört. Der Provisioner des Handys und ausgeschlossene Geräte werden nicht angeboten.",
-        "data": {"node": "Gerät"}
+        "data": {
+          "node": "Gerät"
+        }
       },
       "mesh_credentials": {
         "title": "Mesh-Sender und Laufzeitdaten",
         "description": "Einen bereits gebundenen AppKey wählen. In der Adressvergabe des Meshs eine eigene freie Unicast-Senderadresse für diesen HA-Eintrag reservieren; niemals die Adresse des Handys oder einer Lampe verwenden. Den aktuellen IV Index eingeben, falls bekannt, andernfalls 0 als Startwert. Beim Verbinden prüft die Integration Mesh-Beacons mit dem NetKey und gleicht den IV-Zustand automatisch ab. Sequenznummer 0 gilt nur für eine bisher nie verwendete Senderadresse. Bei einer zuvor verwendeten Adresse deren nächste unbenutzte Sequenznummer eingeben. Adressen sind hexadezimal (z. B. 7FFE), IV Index und Sequenznummer dezimal.",
-        "data": {"app_key_index": "AppKey-Index", "source_address": "Reservierte HA-Senderadresse (hexadezimal)", "iv_index": "Aktueller IV Index (dezimal)", "sequence": "Nächste unbenutzte Sequenznummer (dezimal)"}
+        "data": {
+          "app_key_index": "AppKey-Index",
+          "source_address": "Reservierte HA-Senderadresse (hexadezimal)",
+          "iv_index": "Aktueller IV Index (dezimal)",
+          "sequence": "Nächste unbenutzte Sequenznummer (dezimal)"
+        }
       }
     }
   },
@@ -58,9 +77,15 @@
           "disconnect_when_idle": "BLE-Verbindung bei Inaktivität freigeben",
           "idle_disconnect_delay": "Leerlaufzeit bis zum Trennen (Sekunden)",
           "advertisement_timeout": "Zeitlimit für Erreichbarkeit per Advertising (Sekunden)",
-          "rescan_models": "Modelle und Sensoreigenschaften beim Speichern einmalig neu erkennen"
+          "rescan_models": "Modelle und Sensoreigenschaften beim Speichern einmalig neu erkennen",
+          "group_address": "Mesh-Gruppenadresse zum Schalten aller Leuchten der Gruppe (hex, z. B. C000; leer = aus)",
+          "remote_node": "Zweite L 830 SC über Mesh: gleiche Firmware und AppKey-Bindungen nötig; primäre Adresse (hex, z. B. 0002; leer = aus)"
         }
       }
+    },
+    "error": {
+      "invalid_group_address": "Keine Gruppenadresse. Erlaubt sind C000 bis FEFF.",
+      "invalid_remote_node": "Zuerst die verbundene L 830 SC erkennen lassen. Eine primäre Adresse in 0001–7FFF verwenden, deren gesamter Elementbereich keine konfigurierte Leuchte oder HA-Senderadresse überlappt."
     }
   },
   "issues": {
@@ -68,31 +93,66 @@
       "title": "Mesh-Reset für {name} fehlgeschlagen",
       "description": "Schließe die STEINEL-App und alle anderen Bluetooth-Clients vollständig. Trenne die Lampe kurz vom Strom, schalte sie wieder ein und starte sofort die Reparatur. Der Reset wird nur während eines kurzen Zeitfensters nach dem Einschalten akzeptiert.",
       "fix_flow": {
-        "step": {"init": {
-          "title": "Mesh-Reset erneut versuchen",
-          "description": "Schließe die STEINEL-App und andere Bluetooth-Clients vollständig. Schalte {name} am Strom aus, warte kurz, schalte die Lampe ein und drücke sofort auf Absenden. Home Assistant versucht Reset und Einrichtung im kurzen Startzeitfenster erneut."
-        }},
-        "abort": {"entry_missing": "Der Integrationseintrag existiert nicht mehr."}
+        "step": {
+          "init": {
+            "title": "Mesh-Reset erneut versuchen",
+            "description": "Schließe die STEINEL-App und andere Bluetooth-Clients vollständig. Schalte {name} am Strom aus, warte kurz, schalte die Lampe ein und drücke sofort auf Absenden. Home Assistant versucht Reset und Einrichtung im kurzen Startzeitfenster erneut."
+          }
+        },
+        "abort": {
+          "entry_missing": "Der Integrationseintrag existiert nicht mehr."
+        }
       }
     }
   },
   "entity": {
-    "device_tracker": {"reachability": {"name": "Erreichbarkeit"}},
+    "device_tracker": {
+      "reachability": {
+        "name": "Erreichbarkeit"
+      }
+    },
     "light": {
-      "light": {"name": "Licht"},
-      "light_control": {"name": "Lichtsteuerung (0x{address})"}
+      "light": {
+        "name": "Licht"
+      },
+      "light_control": {
+        "name": "Lichtsteuerung (0x{address})"
+      },
+      "group_light": {
+        "name": "Gruppe (0x{address})"
+      }
     },
     "number": {
-      "main_light": {"name": "Hauptlichthelligkeit"},
-      "basic_light": {"name": "Grundlichthelligkeit"},
-      "main_light_time": {"name": "Hauptlichtdauer"},
-      "basic_light_time": {"name": "Grundlichtdauer"},
-      "fade_on_time": {"name": "Hauptlicht-Einblendzeit"},
-      "occupancy_delay": {"name": "Bewegungs-Ansprechverzögerung"},
-      "motion_range_1": {"name": "Bewegungsreichweite Zone 1"},
-      "motion_range_2": {"name": "Bewegungsreichweite Zone 2"},
-      "motion_sensitivity": {"name": "Bewegungsempfindlichkeit (0–4)"},
-      "light_threshold": {"name": "Lichtschwelle"}
+      "main_light": {
+        "name": "Hauptlichthelligkeit"
+      },
+      "basic_light": {
+        "name": "Grundlichthelligkeit"
+      },
+      "main_light_time": {
+        "name": "Hauptlichtdauer"
+      },
+      "basic_light_time": {
+        "name": "Grundlichtdauer"
+      },
+      "fade_on_time": {
+        "name": "Hauptlicht-Einblendzeit"
+      },
+      "occupancy_delay": {
+        "name": "Bewegungs-Ansprechverzögerung"
+      },
+      "motion_range_1": {
+        "name": "Bewegungsreichweite Zone 1"
+      },
+      "motion_range_2": {
+        "name": "Bewegungsreichweite Zone 2"
+      },
+      "motion_sensitivity": {
+        "name": "Bewegungsempfindlichkeit (0–4)"
+      },
+      "light_threshold": {
+        "name": "Lichtschwelle"
+      }
     },
     "select": {
       "operating_profile": {
@@ -101,13 +161,29 @@
           "automatic": "Vollautomatik",
           "semi_automatic": "Halbautomatik",
           "switch": "Schaltermodus",
-          "nightmatic": "Nightmatic"
+          "nightmatic": "Nightmatic",
+          "sensor_nightmatic": "Sensor-Nightmatic"
+        }
+      },
+      "power_on_behavior": {
+        "name": "Verhalten nach Stromausfall",
+        "state": {
+          "off": "Aus",
+          "default": "An (Standardhelligkeit)",
+          "restore": "Letzten Zustand wiederherstellen"
         }
       }
     },
     "switch": {
-      "automatic_light_control": {"name": "Automatische Lichtsteuerung"},
-      "occupancy_automation": {"name": "Bewegungsautomatik"}
+      "automatic_light_control": {
+        "name": "Automatische Lichtsteuerung"
+      },
+      "occupancy_automation": {
+        "name": "Bewegungsautomatik"
+      },
+      "permanent_light": {
+        "name": "Dauerlicht"
+      }
     }
   }
 }

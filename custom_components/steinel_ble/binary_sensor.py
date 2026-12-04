@@ -11,7 +11,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SteinelConfigEntry
 from .const import (
-    CONF_SENSOR_PROPERTIES,
     MODEL_SENSOR_SERVER,
     MODEL_STEINEL_SENSOR_EXTENSION,
     STEINEL_COMPANY_ID,
@@ -29,12 +28,11 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities(
         SteinelMotionSensor(coordinator, element, name)
-        for element in coordinator.elements
+        for element in coordinator.all_elements
         if MODEL_SENSOR_SERVER in element.sig_models
         or (STEINEL_COMPANY_ID, MODEL_STEINEL_SENSOR_EXTENSION) in element.vendor_models
         for name in ("motion", "presence")
-        if name
-        in entry.data.get(CONF_SENSOR_PROPERTIES, {}).get(str(element.address), [])
+        if name in coordinator.sensor_properties.get(str(element.address), [])
     )
 
 
@@ -57,7 +55,7 @@ class SteinelMotionSensor(BinarySensorEntity):
             else BinarySensorDeviceClass.OCCUPANCY
         )
         self._attr_unique_id = f"{coordinator.address}_{element.address:04x}_{name}"
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = coordinator.device_info_for(element.address)
         self._attr_is_on = None
         self._attr_available = False
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.10.0
+
+- Integrate molbrich-home's contribution from #8: native Mesh group control,
+  L 830 SC SIG illuminance, operating-mode and Generic OnPowerUp selectors,
+  an optional second L 830 SC reached through the Mesh, and faster startup.
+- Group lights use unacknowledged, repeated messages and expose an assumed
+  state. Their light state is independent of LC mode; normal lamp/group off
+  commands do not explicitly change automation settings.
+- A separate permanent-light switch controls only the explicitly configured
+  lamps with acknowledged commands. Off explicitly returns them to LC/motion
+  automation. Partial failures are errors, never fabricated confirmations;
+  unknown/mixed states remain unknown.
+- Restrict remote composition mirroring to identical L 830 SC lamps; document
+  the same-firmware/AppKey-binding requirement. Validate the complete remote
+  element range against local elements, HA senders and other configured nodes.
+- Load cached devices without blocking HA bootstrap and apply options saved
+  during setup. Preserve entity-registry entries during pending discovery and
+  prevent metadata/sequence writes from causing premature reloads.
+- Hardware testing is still needed for the final control changes, L 830 scene
+  selection (especially scene 7), and OnPowerUp writes. No changes to imported
+  keys, bindings, subscriptions or publications. GitHub Actions stays disabled.
+
 ## 0.9.0
 
 - Integrate friend66-bier's L 270 SC (product 7643, firmware 4.1.29)

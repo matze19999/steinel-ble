@@ -28,11 +28,13 @@ from .const import (
     CONF_DISCONNECT_WHEN_IDLE,
     CONF_ELEMENTS,
     CONF_EXISTING_MESH,
+    CONF_GROUP_ADDRESS,
     CONF_IDLE_DISCONNECT_DELAY,
     CONF_MODEL_SCHEMA_VERSION,
     CONF_NET_KEY,
     CONF_PRODUCT_ID,
     CONF_PROVISION_ATTEMPTS,
+    CONF_REMOTE_NODE,
     CONF_RESTORE_BRIGHTNESS,
     CONF_SENSOR_INTERVAL,
     CONF_SENSOR_PROPERTIES,
@@ -52,6 +54,7 @@ from .const import (
     MESH_PROXY_SERVICE,
     STEINEL_COMPANY_ID,
 )
+from .mesh_group import parse_group_address, validate_remote_address
 from .mesh_import import import_mesh_node, node_app_keys, read_mesh_export
 
 _MAC_RE = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$", re.IGNORECASE)
@@ -350,7 +353,35 @@ class SteinelOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        if user_input is not None:
+        errors: dict[str, str] = {}
+        if user_input is not None and CONF_GROUP_ADDRESS in user_input:
+            try:
+                group = parse_group_address(user_input[CONF_GROUP_ADDRESS])
+            except ValueError:
+                errors[CONF_GROUP_ADDRESS] = "invalid_group_address"
+            else:
+                user_input[CONF_GROUP_ADDRESS] = f"{group:04X}" if group else ""
+        if user_input is not None and CONF_REMOTE_NODE in user_input:
+            try:
+                others = (
+                    [
+                        entry
+                        for entry in self.hass.config_entries.async_entries(DOMAIN)
+                        if entry.entry_id != self.config_entry.entry_id
+                    ]
+                    if getattr(self, "hass", None)
+                    else []
+                )
+                remote = validate_remote_address(
+                    user_input[CONF_REMOTE_NODE],
+                    self.config_entry.data,
+                    other_entries=others,
+                )
+            except ValueError:
+                errors[CONF_REMOTE_NODE] = "invalid_remote_node"
+            else:
+                user_input[CONF_REMOTE_NODE] = f"{remote:04X}" if remote else ""
+        if user_input is not None and not errors:
             rescan = user_input.pop("rescan_models", False)
             if rescan:
                 data = dict(self.config_entry.data)
@@ -436,7 +467,20 @@ class SteinelOptionsFlow(OptionsFlow):
                             DEFAULT_ADVERTISEMENT_TIMEOUT,
                         ),
                     ): number(30, 900, 10),
+                    vol.Optional(
+                        CONF_GROUP_ADDRESS,
+                        description={
+                            "suggested_value": options.get(CONF_GROUP_ADDRESS, "")
+                        },
+                    ): TextSelector(TextSelectorConfig()),
+                    vol.Optional(
+                        CONF_REMOTE_NODE,
+                        description={
+                            "suggested_value": options.get(CONF_REMOTE_NODE, "")
+                        },
+                    ): TextSelector(TextSelectorConfig()),
                     vol.Required("rescan_models", default=False): BooleanSelector(),
                 }
             ),
+            errors=errors,
         )

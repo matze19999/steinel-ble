@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0.4
+
+- The remote lamp device no longer passes the deprecated `via_device`.
+
 ## 0.9.0.3
 
 - Fix: the group light and the permanent-light switch no longer use the

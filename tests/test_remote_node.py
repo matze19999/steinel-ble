@@ -81,7 +81,6 @@ def test_remote_device_hangs_off_the_connected_lamp(integration):
     coordinator.entry.title = "Rechts"
     info = coordinator.device_info_for(4)
     assert info["identifiers"] == {("steinel_ble", "AA:BB:CC:DD:EE:FF_mesh_0002")}
-    assert info["via_device"] == ("steinel_ble", "AA:BB:CC:DD:EE:FF")
 
 
 def test_plain_sig_lux_element_is_read_with_sig_sensor_get(integration):

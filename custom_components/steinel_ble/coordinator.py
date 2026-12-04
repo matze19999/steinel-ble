@@ -311,7 +311,6 @@ class SteinelCoordinator:
                 else "Connect Bluetooth Mesh (via Mesh)"
             ),
             name=f"{self.entry.title} Mesh 0x{remote:04X}",
-            via_device=(DOMAIN, self.address),
         )
 
     @property

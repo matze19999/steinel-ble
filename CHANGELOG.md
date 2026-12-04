@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0.5
+
+- Permanent light: a missed confirmation from the lamp reached through the
+  Mesh is retried once; if it still fails, the group message has reached the
+  lamp and its intended mode is shown.
+
 ## 0.9.0.4
 
 - The remote lamp device no longer passes the deprecated `via_device`.

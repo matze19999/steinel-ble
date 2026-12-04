@@ -144,6 +144,27 @@ def test_unreachable_remote_controller_does_not_fail_permanent_light(
     coordinator.async_set_lc_mode = set_mode
     asyncio.run(coordinator.async_set_permanent_light(0xC000, False))
     assert coordinator.lc_modes[(11, False)] is True
+    # The unconfirmed remote lamp shows the mode the group message requested.
+    assert coordinator.lc_modes[(3, False)] is True
+
+
+def test_missed_remote_confirmation_is_retried(integration, monkeypatch):
+    monkeypatch.setattr(integration.coordinator.asyncio, "sleep", AsyncMock())
+    coordinator = _l830(integration)
+    errors = importlib.import_module("homeassistant.exceptions")
+    attempts = []
+
+    async def set_mode(address, occupancy, state):
+        attempts.append(address)
+        if address == 3 and attempts.count(3) == 1:
+            raise errors.HomeAssistantError("timeout")
+        coordinator.lc_modes[(address, occupancy)] = state
+        return state
+
+    coordinator.async_set_lc_mode = set_mode
+    asyncio.run(coordinator.async_set_permanent_light(0xC000, True))
+    assert attempts == [11, 3, 3]
+    assert coordinator.permanent_light is True
 
 
 def test_on_power_up_is_read_and_set_per_node(integration):

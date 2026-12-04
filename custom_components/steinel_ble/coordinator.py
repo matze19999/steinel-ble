@@ -1902,12 +1902,23 @@ class SteinelCoordinator:
                 )
         errors: list[str] = []
         for controller in self.lc_controllers:
-            try:
-                await self.async_set_lc_mode(controller, False, not on)
-                if not on:
-                    await self.async_set_lc_mode(controller, True, True)
-            except HomeAssistantError as err:
-                errors.append(f"0x{controller:04X}: {err}")
+            # A lamp reached through the Mesh can miss single messages, so a
+            # missing confirmation is retried once before giving up.
+            for attempt in range(2):
+                try:
+                    await self.async_set_lc_mode(controller, False, not on)
+                    if not on:
+                        await self.async_set_lc_mode(controller, True, True)
+                except HomeAssistantError as err:
+                    if attempt:
+                        errors.append(f"0x{controller:04X}: {err}")
+                        if group is not None:
+                            # The group message also reached this lamp; show
+                            # the intended mode rather than a stale one.
+                            self.lc_modes[(controller, False)] = not on
+                            self._notify()
+                else:
+                    break
         if errors and len(errors) == len(self.lc_controllers):
             raise HomeAssistantError(
                 "Light control mode was not confirmed: " + "; ".join(errors)

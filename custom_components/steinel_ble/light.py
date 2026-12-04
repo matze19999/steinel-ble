@@ -175,16 +175,18 @@ class SteinelMeshLight(LightEntity):
 
 
 class SteinelGroupLight(LightEntity, RestoreEntity):
-    """All lamps of a native Mesh group, switched through this node.
+    """All lamps of a native Mesh group as dimmable permanent light.
 
     The command goes to the group address and the lamps relay it among
     themselves, so a lamp that Home Assistant cannot reach directly still
-    follows. Group messages are unacknowledged, so the state is assumed.
+    follows. On sets a fixed lightness and leaves the sensor automatic, off
+    switches the lamps off and back to sensor automatic. The state follows
+    the Light LC mode reported by the known lamps, so it is on exactly while
+    the lamps run as permanent light; without a report it is assumed.
     """
 
     _attr_has_entity_name = True
     _attr_translation_key = "group_light"
-    _attr_assumed_state = True
     _attr_color_mode = ColorMode.BRIGHTNESS
     _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
 
@@ -202,7 +204,10 @@ class SteinelGroupLight(LightEntity, RestoreEntity):
 
     @property
     def is_on(self) -> bool | None:
-        """Return the last state sent to the group."""
+        """Return whether the lamps run as permanent light."""
+        actual = self.coordinator.permanent_light
+        if actual is not None:
+            return actual
         return self.coordinator.group_is_on.get(self.group_address)
 
     @property
@@ -211,10 +216,10 @@ class SteinelGroupLight(LightEntity, RestoreEntity):
         return self.coordinator.group_brightness.get(self.group_address)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Switch every lamp of the group on."""
-        brightness = kwargs.get(ATTR_BRIGHTNESS)
-        await self.coordinator.async_set_group(
-            self.group_address, on=True, brightness=brightness
+        """Switch every lamp of the group to permanent light."""
+        brightness = kwargs.get(ATTR_BRIGHTNESS) or self.brightness or 255
+        await self.coordinator.async_set_permanent_light(
+            self.group_address, True, brightness
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:

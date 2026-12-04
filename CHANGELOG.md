@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0.6
+
+- The group light is now a dimmable permanent light: turning it on (with a
+  brightness) sets that lightness and confirms the automatic light control
+  off on every known lamp; its state follows the reported Light LC mode.
+  Turning it off switches back to sensor automatic as before.
+
 ## 0.9.0.5
 
 - Permanent light: a missed confirmation from the lamp reached through the

@@ -79,13 +79,13 @@
           "advertisement_timeout": "Zeitlimit für Erreichbarkeit per Advertising (Sekunden)",
           "rescan_models": "Modelle und Sensoreigenschaften beim Speichern einmalig neu erkennen",
           "group_address": "Mesh-Gruppenadresse zum Schalten aller Leuchten der Gruppe (hex, z. B. C000; leer = aus)",
-          "remote_node": "Zweite Leuchte über das Mesh: ihre primäre Unicast-Adresse (hex, z. B. 0002; leer = aus)"
+          "remote_node": "Zweite L 830 SC über Mesh: gleiche Firmware und AppKey-Bindungen nötig; primäre Adresse (hex, z. B. 0002; leer = aus)"
         }
       }
     },
     "error": {
       "invalid_group_address": "Keine Gruppenadresse. Erlaubt sind C000 bis FEFF.",
-      "invalid_remote_node": "Keine Unicast-Adresse einer anderen Leuchte. 0001 bis 7FFF verwenden."
+      "invalid_remote_node": "Zuerst die verbundene L 830 SC erkennen lassen. Eine primäre Adresse in 0001–7FFF verwenden, deren gesamter Elementbereich keine konfigurierte Leuchte oder HA-Senderadresse überlappt."
     }
   },
   "issues": {

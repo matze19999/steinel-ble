@@ -1,66 +1,26 @@
 # Changelog
 
-## 0.9.0.6
+## 0.10.0
 
-- The group light is now a dimmable permanent light: turning it on (with a
-  brightness) sets that lightness and confirms the automatic light control
-  off on every known lamp; its state follows the reported Light LC mode.
-  Turning it off switches back to sensor automatic as before.
-
-## 0.9.0.5
-
-- Permanent light: a missed confirmation from the lamp reached through the
-  Mesh is retried once; if it still fails, the group message has reached the
-  lamp and its intended mode is shown.
-
-## 0.9.0.4
-
-- The remote lamp device no longer passes the deprecated `via_device`.
-
-## 0.9.0.3
-
-- Fix: the group light and the permanent-light switch no longer use the
-  reserved entity attribute `group` (Home Assistant refused to add the switch).
-- Options saved while an entry is still connecting are applied by a reload
-  once setup has finished.
-
-## 0.9.0.2 (fork: second lamp via Mesh, permanent light)
-
-- New option **Second lamp through the Mesh** (primary unicast address, e.g.
-  `0002`). The other lamp of the same model is read and written through this
-  node's connection and gets its own device ("… Mesh 0x0002") with light,
-  light control, motion, lux, LC settings and switches. Its element layout is
-  mirrored from the connected lamp.
-- L 830 SC daylight sensor: the plain SIG Sensor Server element is now read
-  with SIG Sensor Get and exposed as an illuminance sensor.
-- **Operating mode** select (fully automatic, semi-automatic, switch mode,
-  Nightmatic, sensor Nightmatic) for the L 830 SC, per lamp.
-- **Power-on behaviour** select (off, on, restore) per lamp (Generic OnPowerUp).
-- **Permanent light** switch: on = all lamps on at full lightness, automatic
-  light control off; off = lamps off and automatic light control plus motion
-  input back on. Uses the group address when configured.
-- Switching the group light or a lamp's light off now hands the lamp back to
-  its sensor (automatic mode on), because direct light control leaves it.
-- No stored keys or existing unique IDs change; leaving the new option empty
-  keeps the previous behaviour.
-
-## 0.9.0.1 (fork: group control)
-
-- New option **Mesh group address** (hex, e.g. `C000`). When set, the device
-  gets an additional light entity "Group (0xC000)" that switches and dims every
-  lamp subscribed to that group. The command is sent through this node's
-  existing proxy connection and relayed by the native Mesh, so lamps that Home
-  Assistant cannot reach directly still follow (like the group button in the
-  STEINEL Connect app).
-- Uses unacknowledged Generic OnOff / Light Lightness Set, repeated once with
-  the same TID. The group entity's state is assumed and restored after restart.
-- No change to existing entities, bindings or stored keys. Leaving the option
-  empty disables the feature.
-- Faster Home Assistant startup: while Home Assistant is still starting, a
-  lamp with a known composition loads its entities immediately (unavailable)
-  and connects in the background, instead of holding up the bootstrap
-  ("Waiting on integrations") for minutes on a weak Bluetooth link. After
-  startup, setup and reloads connect as before.
+- Integrate molbrich-home's contribution from #8: native Mesh group control,
+  L 830 SC SIG illuminance, operating-mode and Generic OnPowerUp selectors,
+  an optional second L 830 SC reached through the Mesh, and faster startup.
+- Group lights use unacknowledged, repeated messages and expose an assumed
+  state. Their light state is independent of LC mode; normal lamp/group off
+  commands do not explicitly change automation settings.
+- A separate permanent-light switch controls only the explicitly configured
+  lamps with acknowledged commands. Off explicitly returns them to LC/motion
+  automation. Partial failures are errors, never fabricated confirmations;
+  unknown/mixed states remain unknown.
+- Restrict remote composition mirroring to identical L 830 SC lamps; document
+  the same-firmware/AppKey-binding requirement. Validate the complete remote
+  element range against local elements, HA senders and other configured nodes.
+- Load cached devices without blocking HA bootstrap and apply options saved
+  during setup. Preserve entity-registry entries during pending discovery and
+  prevent metadata/sequence writes from causing premature reloads.
+- Hardware testing is still needed for the final control changes, L 830 scene
+  selection (especially scene 7), and OnPowerUp writes. No changes to imported
+  keys, bindings, subscriptions or publications. GitHub Actions stays disabled.
 
 ## 0.9.0
 

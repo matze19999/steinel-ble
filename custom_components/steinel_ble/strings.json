@@ -79,13 +79,13 @@
           "advertisement_timeout": "Advertisement reachability timeout (seconds)",
           "rescan_models": "Rescan models and sensor properties once when saving",
           "group_address": "Mesh group address to switch all lamps of the group (hex, e.g. C000; empty = off)",
-          "remote_node": "Second lamp reached through the Mesh: its primary unicast address (hex, e.g. 0002; empty = off)"
+          "remote_node": "Second L 830 SC via Mesh: same firmware and AppKey bindings required; primary address (hex, e.g. 0002; empty = off)"
         }
       }
     },
     "error": {
       "invalid_group_address": "Not a group address. Use C000 to FEFF.",
-      "invalid_remote_node": "Not a unicast address of another lamp. Use 0001 to 7FFF."
+      "invalid_remote_node": "Discover the connected L 830 SC first. Use a primary address in 0001–7FFF whose complete element range does not overlap a configured lamp or HA sender."
     }
   },
   "issues": {

@@ -298,6 +298,47 @@ reported LC-setting resets and a lamp remaining on after reconnection are not
 confirmed fixed by this change; the integration does not automatically rewrite
 L 270 main/basic light settings or thresholds from remembered HA values.
 
+### L 830 SC and Mesh groups (PR #8)
+
+The L 830 SC (product 6939) exposes its daylight sensor as a plain SIG Sensor
+Server on the fourth element. The integration reads it with SIG Sensor Get.
+Operating modes include automatic, semi-automatic, switch mode, Nightmatic
+and sensor Nightmatic. A Generic OnPowerUp selector is also available on
+lamps exposing the corresponding bound model.
+
+In *Configure*, an optional **Mesh group address** (`C000` to `FEFF`, hexadecimal)
+adds a group light. Use a group already configured in the STEINEL app; this
+option does not create group subscriptions. Commands reach subscribed lamps
+through the connected proxy and are repeated with the same transaction ID.
+The group light shows an assumed state because group messages have no
+acknowledgement from every member. Normal lamp/group off commands do not
+explicitly enable or disable LC or motion automation.
+
+The optional **Second lamp via Mesh** address is the other lamp's primary
+unicast address, not its Bluetooth MAC or the HA sender address. This is
+currently supported for two identical L 830 SC lamps (product 6939), with the
+same firmware, element layout and AppKey bindings. The remote lamp must be
+in the same Mesh. Its composition and sensor capabilities are mirrored from
+the connected lamp, not discovered independently. Other models are rejected.
+The complete remote element range must not overlap a configured lamp or HA
+sender. Leave the field empty to disable it. The remote lamp gets a separate
+HA device and does not need its own BLE connection or a second integration
+entry. Remove an existing direct entry before assigning it as a remote lamp.
+
+The separate **Permanent light** switch operates only on the configured lamp
+and optional remote lamp. On switches them on at full brightness and disables
+their LC automation; off switches them off and explicitly enables LC and
+motion automation. It does not configure other members of the Mesh group.
+Every targeted lamp/controller must acknowledge its change; failed or partial
+operations are reported as errors. Unknown or mixed controller states are
+shown as unknown rather than restored as a successful command.
+
+The contributor tested group control, sensor reads and permanent light on two
+L 830 SC lamps with firmware 2.1.27 and HA 2026.12.0. The final confirmation
+handling and separate group/permanent-light controls still need a hardware
+retest. L 830 scene changes (particularly scene 7) and OnPowerUp writes have
+not yet been verified on hardware.
+
 ### Connection options
 
 Open *Settings → Devices & services → STEINEL Connect Bluetooth Mesh*, select
@@ -320,6 +361,11 @@ ESP32S3 Bluetooth proxy and an L 845 C, a command after an idle disconnect took
 approximately 12 seconds. The actual delay depends on signal quality, proxy
 load and the STEINEL device. Unexpected connection losses are handled in the
 background with exponential backoff.
+
+During HA startup, devices with cached composition load as unavailable and
+connect in the background. Once HA is running and a proxy is reachable, the
+entry reloads to finish discovery. Pending discovery preserves existing
+entity-registry entries; sequence/IV updates do not trigger premature reloads.
 
 The rescan option is a one-time action when saving: it clears the model and
 sensor discovery cache and reloads the device, even if no other option changed.

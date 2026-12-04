@@ -104,7 +104,6 @@ from .const import (
     OP_LIGHT_HSL_STATUS,
     OP_LIGHT_LC_MODE_GET,
     OP_LIGHT_LC_MODE_SET,
-    OP_LIGHT_LC_MODE_SET_UNACK,
     OP_LIGHT_LC_MODE_STATUS,
     OP_LIGHT_LC_OCCUPANCY_GET,
     OP_LIGHT_LC_OCCUPANCY_SET,
@@ -129,7 +128,7 @@ from .const import (
 from .direct import DirectResetClient
 from .gatt import MeshGattTransport
 from .mesh import ElementComposition, MeshNode
-from .mesh_group import parse_unicast_address
+from .mesh_group import validate_remote_address
 from .provisioning import Provisioner, ProvisioningError
 from .sensor_protocol import (
     SENSOR_PROPERTIES,
@@ -244,17 +243,31 @@ class SteinelCoordinator:
         does not connect to directly. It is assumed to have the same element
         layout as the connected node, which holds for two lamps of one model.
         """
+        value = getattr(self, "loaded_options", {}).get(CONF_REMOTE_NODE)
+        if not value:
+            return None
         try:
-            remote = parse_unicast_address(
-                getattr(self, "loaded_options", {}).get(CONF_REMOTE_NODE)
+            config_entries = getattr(
+                getattr(self, "hass", None), "config_entries", None
+            )
+            others = (
+                [
+                    entry
+                    for entry in config_entries.async_entries(DOMAIN)
+                    if entry.entry_id != self.entry.entry_id
+                ]
+                if config_entries is not None
+                else []
+            )
+            remote = validate_remote_address(
+                value,
+                self.entry.data,
+                element_count=len(self.elements),
+                other_entries=others,
             )
         except ValueError:
             return None
         if remote is None or not self.elements:
-            return None
-        count = len(self.elements)
-        primary = self.primary_address
-        if abs(remote - primary) < count or remote + count - 1 > 0x7FFF:
             return None
         return remote
 
@@ -1437,6 +1450,10 @@ class SteinelCoordinator:
         is repeated with the same TID, which receivers treat as a
         retransmission rather than a second command.
         """
+        if not 0xC000 <= group <= 0xFEFF:
+            raise ValueError("Not a configurable Mesh group address")
+        if brightness is not None and not 1 <= brightness <= 255:
+            raise ValueError("Group brightness must be between 1 and 255")
         self._light_commands += 1
         try:
             node = await self.async_ensure_connected()
@@ -1841,90 +1858,71 @@ class SteinelCoordinator:
 
     @property
     def permanent_light(self) -> bool | None:
-        """Return whether the lamps run as permanent light (automatic off)."""
+        """Return a shared confirmed mode; incomplete or mixed states are unknown."""
         modes = [self.lc_modes.get((address, False)) for address in self.lc_controllers]
-        known = [mode for mode in modes if mode is not None]
-        if not known:
+        if not modes or any(mode is None for mode in modes):
             return None
-        return not any(known)
-
-    async def async_restore_automatic(self, primary: int) -> None:
-        """Switch a node's Light LC controller back to automatic mode.
-
-        Direct light control leaves the automatic mode in the lamp. After
-        switching the light off, motion should switch it again, so the
-        controller is re-enabled. A failure is only logged: the light
-        itself has already been switched.
-        """
-        for controller in self.lc_controllers:
-            if self.node_primary(controller) != primary:
-                continue
-            try:
-                await self.async_set_lc_mode(controller, False, True)
-            except HomeAssistantError as err:
-                _LOGGER.warning(
-                    "Automatic mode of 0x%04X was not restored: %s", controller, err
-                )
+        if all(modes):
+            return False
+        if any(modes):
+            return None
+        lights = [self.is_on.get(primary) for primary in self.node_primaries]
+        return True if all(light is True for light in lights) else None
 
     async def async_set_permanent_light(
-        self, group: int | None, on: bool, brightness: int | None = None
+        self, on: bool, brightness: int | None = None
     ) -> None:
-        """Switch all lamps to permanent light, or back to sensor automatic.
+        """Switch the configured lamps to permanent light or sensor automatic.
 
         On: the lamps are set to a fixed lightness, which also leaves the
         automatic light control, and the LC controllers are switched off.
         Off: the lamps are switched off and every LC controller is switched
         back to automatic mode, so motion switches the light again.
-        The group message reaches every lamp of the group; the controllers
-        known to this entry are additionally confirmed one by one.
+        Every configured lamp and controller must confirm its change.
         """
-        if group is not None:
-            await self.async_set_group(
-                group, on=on, brightness=(brightness or 255) if on else None
+        # A group can contain more lamps than this entry knows. Do not write
+        # their LC settings or infer their state from another lamp's reply.
+        # Permanent light targets the explicitly configured nodes only.
+        controllers = self.lc_controllers
+        for controller in controllers:
+            # Direct light commands can themselves change LC mode through
+            # model state bindings. Old mode replies no longer confirm it.
+            self.lc_modes.pop((controller, False), None)
+        self._notify()
+        for primary in self.node_primaries:
+            await self.async_set_light(
+                primary,
+                on=on,
+                brightness=(brightness or 255) if on else None,
             )
-            if not on:
-                try:
-                    node = await self.async_ensure_connected()
-                    for attempt in range(2):
-                        if attempt:
-                            await asyncio.sleep(0.2)
-                        await node.send_access(
-                            group, OP_LIGHT_LC_MODE_SET_UNACK, b"\x01"
-                        )
-                except (TimeoutError, BleakError, ConnectionError) as err:
-                    raise self._command_error(err, group) from err
-        else:
-            for primary in self.node_primaries:
-                await self.async_set_light(
-                    primary,
-                    on=on,
-                    brightness=(brightness or 255) if on else None,
-                )
         errors: list[str] = []
-        for controller in self.lc_controllers:
+        for controller in controllers:
             # A lamp reached through the Mesh can miss single messages, so a
             # missing confirmation is retried once before giving up.
             for attempt in range(2):
                 try:
-                    await self.async_set_lc_mode(controller, False, not on)
+                    confirmed = await self.async_set_lc_mode(controller, False, not on)
+                    if confirmed != (not on):
+                        raise HomeAssistantError("Requested LC mode was not accepted")
                     if not on:
-                        await self.async_set_lc_mode(controller, True, True)
+                        confirmed = await self.async_set_lc_mode(controller, True, True)
+                        if not confirmed:
+                            raise HomeAssistantError(
+                                "Motion automation was not enabled"
+                            )
                 except HomeAssistantError as err:
                     if attempt:
                         errors.append(f"0x{controller:04X}: {err}")
-                        if group is not None:
-                            # The group message also reached this lamp; show
-                            # the intended mode rather than a stale one.
-                            self.lc_modes[(controller, False)] = not on
-                            self._notify()
+                        self.lc_modes.pop((controller, False), None)
+                        if not on:
+                            self.lc_modes.pop((controller, True), None)
+                        self._notify()
                 else:
                     break
-        if errors and len(errors) == len(self.lc_controllers):
+        if errors:
             raise HomeAssistantError(
                 "Light control mode was not confirmed: " + "; ".join(errors)
             )
-        if errors:
-            _LOGGER.warning("Light control mode not confirmed for %s", errors)
 
     async def _async_l810_motion_poll_loop(self) -> None:
         """Poll L 810 motion after startup without monopolizing Bluetooth."""

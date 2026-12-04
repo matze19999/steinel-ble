@@ -8,11 +8,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import SteinelConfigEntry
-from .const import CONF_GROUP_ADDRESS
-from .mesh_group import parse_group_address
 
 
 async def async_setup_entry(
@@ -22,7 +19,8 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     registry = er.async_get(hass)
-    for element in coordinator.all_elements:
+    cleanup_elements = [] if coordinator._setup_pending else coordinator.all_elements
+    for element in cleanup_elements:
         if coordinator.supports_sensor_lighting(element.address):
             continue
         for key in ("automatic_light_control", "occupancy_automation"):
@@ -38,11 +36,7 @@ async def async_setup_entry(
         for occupancy in (False, True)
     ]
     if coordinator.lc_controllers:
-        try:
-            group = parse_group_address(entry.options.get(CONF_GROUP_ADDRESS))
-        except ValueError:
-            group = None
-        entities.append(SteinelPermanentLightSwitch(coordinator, group))
+        entities.append(SteinelPermanentLightSwitch(coordinator))
     async_add_entities(entities)
 
 
@@ -101,31 +95,26 @@ class SteinelLCSwitch(SwitchEntity):
         await self._async_set(False)
 
 
-class SteinelPermanentLightSwitch(SwitchEntity, RestoreEntity):
-    """Permanent light for all lamps, or back to sensor automatic.
+class SteinelPermanentLightSwitch(SwitchEntity):
+    """Permanent light for the configured lamps, or back to sensor automatic.
 
     On switches the lamps on with a fixed lightness, which leaves the
     automatic light control. Off switches them off and re-enables the
     automatic light control and motion input of every known controller.
-    With a group address the command reaches every lamp of the group.
+    Other members of a configured Mesh group are not affected.
     """
 
     _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_translation_key = "permanent_light"
 
-    def __init__(self, coordinator, group: int | None) -> None:
+    def __init__(self, coordinator) -> None:
         self.coordinator = coordinator
-        self.group_address = group
-        self._assumed: bool | None = None
-        suffix = f"group_{group:04x}" if group is not None else "node"
-        self._attr_unique_id = f"{coordinator.address}_permanent_light_{suffix}"
+        self._attr_unique_id = f"{coordinator.address}_permanent_light"
         self._attr_device_info = coordinator.device_info
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        if (last := await self.async_get_last_state()) is not None:
-            self._assumed = last.state == "on"
         self.async_on_remove(
             self.coordinator.async_add_listener(self._handle_coordinator_update)
         )
@@ -136,15 +125,11 @@ class SteinelPermanentLightSwitch(SwitchEntity, RestoreEntity):
 
     @property
     def is_on(self) -> bool | None:
-        actual = self.coordinator.permanent_light
-        return actual if actual is not None else self._assumed
+        return self.coordinator.permanent_light
 
     @property
     def extra_state_attributes(self) -> dict[str, object]:
         return {
-            "group_address": (
-                f"{self.group_address:04X}" if self.group_address is not None else None
-            ),
             "controllers": [
                 f"{address:04X}" for address in self.coordinator.lc_controllers
             ],
@@ -155,11 +140,9 @@ class SteinelPermanentLightSwitch(SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self.coordinator.async_set_permanent_light(self.group_address, True)
-        self._assumed = True
+        await self.coordinator.async_set_permanent_light(True)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self.coordinator.async_set_permanent_light(self.group_address, False)
-        self._assumed = False
+        await self.coordinator.async_set_permanent_light(False)
         self.async_write_ha_state()

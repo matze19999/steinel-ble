@@ -152,16 +152,12 @@ class SteinelMeshLight(LightEntity):
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Turn off this element and hand the lamp back to its sensor."""
+        """Turn off this element without changing its automation settings."""
         await self.coordinator.async_set_light(
             self.element.address,
             on=False,
             use_lc=MODEL_LIGHT_LC_SERVER in self.element.sig_models,
         )
-        if MODEL_LIGHT_LC_SERVER not in self.element.sig_models:
-            await self.coordinator.async_restore_automatic(
-                self.coordinator.node_primary(self.element.address)
-            )
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to acknowledged Mesh state updates."""
@@ -175,18 +171,18 @@ class SteinelMeshLight(LightEntity):
 
 
 class SteinelGroupLight(LightEntity, RestoreEntity):
-    """All lamps of a native Mesh group as dimmable permanent light.
+    """All lamps of a native Mesh group, switched through this node.
 
     The command goes to the group address and the lamps relay it among
     themselves, so a lamp that Home Assistant cannot reach directly still
-    follows. On sets a fixed lightness and leaves the sensor automatic, off
-    switches the lamps off and back to sensor automatic. The state follows
-    the Light LC mode reported by the known lamps, so it is on exactly while
-    the lamps run as permanent light; without a report it is assumed.
+    follows. Group messages are unacknowledged, so the state is assumed.
+    Automation settings are controlled separately by the permanent-light
+    switch and the LC controls.
     """
 
     _attr_has_entity_name = True
     _attr_translation_key = "group_light"
+    _attr_assumed_state = True
     _attr_color_mode = ColorMode.BRIGHTNESS
     _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
 
@@ -204,10 +200,7 @@ class SteinelGroupLight(LightEntity, RestoreEntity):
 
     @property
     def is_on(self) -> bool | None:
-        """Return whether the lamps run as permanent light."""
-        actual = self.coordinator.permanent_light
-        if actual is not None:
-            return actual
+        """Return the last state sent to the group."""
         return self.coordinator.group_is_on.get(self.group_address)
 
     @property
@@ -216,15 +209,15 @@ class SteinelGroupLight(LightEntity, RestoreEntity):
         return self.coordinator.group_brightness.get(self.group_address)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Switch every lamp of the group to permanent light."""
+        """Switch every lamp of the group on."""
         brightness = kwargs.get(ATTR_BRIGHTNESS) or self.brightness or 255
-        await self.coordinator.async_set_permanent_light(
-            self.group_address, True, brightness
+        await self.coordinator.async_set_group(
+            self.group_address, on=True, brightness=brightness
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Switch every lamp of the group off and back to sensor automatic."""
-        await self.coordinator.async_set_permanent_light(self.group_address, False)
+        """Switch every lamp of the group off."""
+        await self.coordinator.async_set_group(self.group_address, on=False)
 
     async def async_added_to_hass(self) -> None:
         """Restore the assumed state and follow coordinator updates."""

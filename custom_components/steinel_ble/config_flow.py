@@ -41,7 +41,6 @@ from .const import (
     CONF_SENSOR_SCHEMA_VERSION,
     CONF_SOURCE_ADDRESS,
     CONF_STATIC_OOB,
-    CONF_UNICAST_ADDRESS,
     DEFAULT_ADVERTISEMENT_TIMEOUT,
     DEFAULT_BRIGHTNESS_DELAY,
     DEFAULT_COMMAND_TIMEOUT,
@@ -55,7 +54,7 @@ from .const import (
     MESH_PROXY_SERVICE,
     STEINEL_COMPANY_ID,
 )
-from .mesh_group import parse_group_address, parse_unicast_address
+from .mesh_group import parse_group_address, validate_remote_address
 from .mesh_import import import_mesh_node, node_app_keys, read_mesh_export
 
 _MAC_RE = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$", re.IGNORECASE)
@@ -364,16 +363,24 @@ class SteinelOptionsFlow(OptionsFlow):
                 user_input[CONF_GROUP_ADDRESS] = f"{group:04X}" if group else ""
         if user_input is not None and CONF_REMOTE_NODE in user_input:
             try:
-                remote = parse_unicast_address(user_input[CONF_REMOTE_NODE])
+                others = (
+                    [
+                        entry
+                        for entry in self.hass.config_entries.async_entries(DOMAIN)
+                        if entry.entry_id != self.config_entry.entry_id
+                    ]
+                    if getattr(self, "hass", None)
+                    else []
+                )
+                remote = validate_remote_address(
+                    user_input[CONF_REMOTE_NODE],
+                    self.config_entry.data,
+                    other_entries=others,
+                )
             except ValueError:
                 errors[CONF_REMOTE_NODE] = "invalid_remote_node"
             else:
-                if remote is not None and remote == self.config_entry.data.get(
-                    CONF_UNICAST_ADDRESS
-                ):
-                    errors[CONF_REMOTE_NODE] = "invalid_remote_node"
-                else:
-                    user_input[CONF_REMOTE_NODE] = f"{remote:04X}" if remote else ""
+                user_input[CONF_REMOTE_NODE] = f"{remote:04X}" if remote else ""
         if user_input is not None and not errors:
             rescan = user_input.pop("rescan_models", False)
             if rescan:

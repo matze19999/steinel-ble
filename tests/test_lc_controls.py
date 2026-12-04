@@ -32,6 +32,7 @@ def controls(integration, monkeypatch):
         "homeassistant.components.number",
         "homeassistant.components.switch",
         "homeassistant.components.select",
+        "homeassistant.components.light",
         "homeassistant.helpers.entity",
         "homeassistant.helpers.entity_registry",
         "homeassistant.helpers.entity_platform",
@@ -53,6 +54,14 @@ def controls(integration, monkeypatch):
     )
     modules["homeassistant.components.switch"].SwitchEntity = Entity
     modules["homeassistant.components.select"].SelectEntity = Entity
+    lights = modules["homeassistant.components.light"]
+    lights.LightEntity = Entity
+    lights.ColorMode = types.SimpleNamespace(
+        HS="hs", COLOR_TEMP="color_temp", BRIGHTNESS="brightness", ONOFF="onoff"
+    )
+    for key in ("BRIGHTNESS", "COLOR_TEMP_KELVIN", "HS_COLOR"):
+        setattr(lights, f"ATTR_{key}", key.lower())
+    sys.modules["homeassistant.const"].STATE_ON = "on"
     modules["homeassistant.helpers.entity"].EntityCategory = types.SimpleNamespace(
         CONFIG="config"
     )
@@ -70,6 +79,7 @@ def controls(integration, monkeypatch):
     number = importlib.import_module(f"{package.__name__}.number")
     switch = importlib.import_module(f"{package.__name__}.switch")
     select = importlib.import_module(f"{package.__name__}.select")
+    light = importlib.import_module(f"{package.__name__}.light")
 
     hass = types.SimpleNamespace(data={})
     entry = types.SimpleNamespace(
@@ -135,6 +145,7 @@ def controls(integration, monkeypatch):
         number=number,
         switch=switch,
         select=select,
+        light=light,
         entry=entry,
         hass=hass,
         registry=registry,
@@ -142,6 +153,52 @@ def controls(integration, monkeypatch):
         counters=counters,
         error=integration.coordinator.HomeAssistantError,
     )
+
+
+def test_normal_off_does_not_enable_automation(controls):
+    coordinator = controls.coordinator
+    coordinator.lc_modes[(11, False)] = False
+    coordinator.async_set_light = AsyncMock()
+    coordinator.async_set_lc_mode = AsyncMock()
+    entity = controls.light.SteinelMeshLight(coordinator, coordinator.elements[0])
+    asyncio.run(entity.async_turn_off())
+    coordinator.async_set_light.assert_awaited_once_with(10, on=False, use_lc=False)
+    coordinator.async_set_lc_mode.assert_not_awaited()
+    assert coordinator.lc_modes[(11, False)] is False
+
+
+def test_group_control_is_assumed_and_does_not_change_lc_settings(controls):
+    coordinator = controls.coordinator
+    coordinator.async_set_group = AsyncMock()
+    coordinator.async_set_permanent_light = AsyncMock()
+    coordinator.group_is_on[0xC000] = True
+    coordinator.lc_modes[(11, False)] = True
+    entity = controls.light.SteinelGroupLight(coordinator, 0xC000)
+    assert entity.is_on is True  # Automatic mode is not the group's light state.
+    assert entity._attr_assumed_state is True
+    asyncio.run(entity.async_turn_off())
+    coordinator.async_set_group.assert_awaited_once_with(0xC000, on=False)
+    coordinator.async_set_permanent_light.assert_not_awaited()
+
+
+def test_permanent_light_does_not_restore_an_unconfirmed_switch_state(controls):
+    coordinator = controls.coordinator
+    coordinator.async_set_permanent_light = AsyncMock(
+        side_effect=controls.error("timeout")
+    )
+    entity = controls.switch.SteinelPermanentLightSwitch(coordinator)
+    with pytest.raises(controls.error):
+        asyncio.run(entity.async_turn_on())
+    assert entity.is_on is None
+
+
+def test_deferred_sensor_discovery_preserves_registry_entries(controls):
+    coordinator = controls.coordinator
+    coordinator._setup_pending = True
+    coordinator.entry.data.pop("sensor_properties")
+    controls.registry.async_get_entity_id.return_value = "existing.entity"
+    _entities(controls)
+    controls.registry.async_remove.assert_not_called()
 
 
 def _entities(controls):

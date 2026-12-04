@@ -134,7 +134,8 @@ async def async_setup_entry(
         if MODEL_LIGHT_LC_SETUP_SERVER in element.sig_models
         and coordinator.supports_sensor_lighting(element.address)
     }
-    for element in coordinator.all_elements:
+    cleanup_elements = [] if coordinator._setup_pending else coordinator.all_elements
+    for element in cleanup_elements:
         if element.address in supported:
             continue
         for description in descriptions:

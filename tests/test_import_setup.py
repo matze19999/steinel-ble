@@ -236,6 +236,27 @@ def test_rescan_reloads_with_unchanged_options(integration, rescan):
         reload_entry.assert_not_awaited()
 
 
+@pytest.mark.parametrize("options_changed", [False, True])
+def test_deferred_metadata_write_does_not_trigger_premature_reload(
+    integration, options_changed
+):
+    lifecycle = importlib.import_module(
+        f"{integration.coordinator.__package__}.__init__"
+    )
+    entry = types.SimpleNamespace(
+        entry_id="test",
+        data={"sequence": 45},
+        options={"sensor_interval": 10} if options_changed else {},
+        runtime_data=types.SimpleNamespace(loaded_options={}, _setup_pending=True),
+    )
+    reload_entry = AsyncMock()
+    hass = types.SimpleNamespace(
+        config_entries=types.SimpleNamespace(async_reload=reload_entry)
+    )
+    asyncio.run(lifecycle._async_update_listener(hass, entry))
+    assert reload_entry.await_count == int(options_changed)
+
+
 def test_owned_mesh_still_configures_models(integration):
     coordinator = _coordinator(integration)
     coordinator.entry.data["existing_mesh"] = False

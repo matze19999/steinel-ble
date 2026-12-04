@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import types
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -42,6 +43,11 @@ def _l830(integration, remote="0002"):
     coordinator.group_brightness = {}
     coordinator.node.send_access = AsyncMock()
     coordinator._lc_lock = asyncio.Lock()
+
+    async def set_light(address, *, on, brightness=None):
+        coordinator.is_on[address] = on
+
+    coordinator.async_set_light = AsyncMock(side_effect=set_light)
     return coordinator
 
 
@@ -68,7 +74,9 @@ def test_sensor_properties_add_l830_lux_and_remote_sensors(integration):
     assert coordinator.supports_sensor_lighting(3)
 
 
-@pytest.mark.parametrize("remote", ["", "000B", "000C", "8000", "xyz"])
+@pytest.mark.parametrize(
+    "remote", ["", "000B", "000C", "7FFC", "7FFE", "7FFF", "8000", "xyz"]
+)
 def test_invalid_or_overlapping_remote_nodes_are_ignored(integration, remote):
     coordinator = _l830(integration, remote)
     assert coordinator.remote_primary is None
@@ -108,17 +116,19 @@ def test_permanent_light_on_and_back_to_automatic(integration, monkeypatch):
         return state
 
     coordinator.async_set_lc_mode = set_mode
-    asyncio.run(coordinator.async_set_permanent_light(0xC000, True))
-    coordinator.node.send_access.assert_awaited_with(0xC000, 0x824D, b"\xff\xff\x00")
+    asyncio.run(coordinator.async_set_permanent_light(True))
+    assert [call.args for call in coordinator.async_set_light.await_args_list] == [
+        (10,),
+        (2,),
+    ]
+    coordinator.node.send_access.assert_not_awaited()
     assert calls == [(11, False, False), (3, False, False)]
     assert coordinator.permanent_light is True
 
     calls.clear()
     coordinator.node.send_access.reset_mock()
-    asyncio.run(coordinator.async_set_permanent_light(0xC000, False))
-    sent = [call.args for call in coordinator.node.send_access.await_args_list]
-    assert (0xC000, 0x8203, b"\x00\x00") in sent
-    assert (0xC000, 0x8293, b"\x01") in sent
+    asyncio.run(coordinator.async_set_permanent_light(False))
+    coordinator.node.send_access.assert_not_awaited()
     assert calls == [
         (11, False, True),
         (11, True, True),
@@ -128,7 +138,7 @@ def test_permanent_light_on_and_back_to_automatic(integration, monkeypatch):
     assert coordinator.permanent_light is False
 
 
-def test_unreachable_remote_controller_does_not_fail_permanent_light(
+def test_unreachable_remote_controller_fails_without_fabricating_state(
     integration, monkeypatch
 ):
     monkeypatch.setattr(integration.coordinator.asyncio, "sleep", AsyncMock())
@@ -142,10 +152,11 @@ def test_unreachable_remote_controller_does_not_fail_permanent_light(
         return state
 
     coordinator.async_set_lc_mode = set_mode
-    asyncio.run(coordinator.async_set_permanent_light(0xC000, False))
+    with pytest.raises(errors.HomeAssistantError, match="0x0003"):
+        asyncio.run(coordinator.async_set_permanent_light(False))
     assert coordinator.lc_modes[(11, False)] is True
-    # The unconfirmed remote lamp shows the mode the group message requested.
-    assert coordinator.lc_modes[(3, False)] is True
+    assert (3, False) not in coordinator.lc_modes
+    assert coordinator.permanent_light is None
 
 
 def test_missed_remote_confirmation_is_retried(integration, monkeypatch):
@@ -162,9 +173,107 @@ def test_missed_remote_confirmation_is_retried(integration, monkeypatch):
         return state
 
     coordinator.async_set_lc_mode = set_mode
-    asyncio.run(coordinator.async_set_permanent_light(0xC000, True))
+    asyncio.run(coordinator.async_set_permanent_light(True))
     assert attempts == [11, 3, 3]
     assert coordinator.permanent_light is True
+
+
+@pytest.mark.parametrize("occupancy", [False, True])
+def test_permanent_light_rejects_an_acknowledged_wrong_mode(integration, occupancy):
+    coordinator = _l830(integration)
+    errors = importlib.import_module("homeassistant.exceptions")
+
+    async def set_mode(address, is_occupancy, state):
+        value = not state if is_occupancy == occupancy else state
+        coordinator.lc_modes[(address, is_occupancy)] = value
+        return value
+
+    coordinator.async_set_lc_mode = AsyncMock(side_effect=set_mode)
+    with pytest.raises(errors.HomeAssistantError, match="not confirmed"):
+        asyncio.run(coordinator.async_set_permanent_light(False))
+    assert coordinator.permanent_light is None
+
+
+def test_failed_light_command_invalidates_previous_permanent_mode(integration):
+    coordinator = _l830(integration)
+    coordinator.lc_modes = {(11, False): False, (3, False): False}
+    coordinator.is_on = {10: True, 2: True}
+    assert coordinator.permanent_light is True
+    coordinator.async_set_light.side_effect = (
+        integration.coordinator.HomeAssistantError("timeout")
+    )
+    with pytest.raises(integration.coordinator.HomeAssistantError):
+        asyncio.run(coordinator.async_set_permanent_light(False))
+    assert coordinator.permanent_light is None
+
+
+@pytest.mark.parametrize(
+    "modes,lights,expected",
+    [
+        ({(11, False): False}, {10: True, 2: True}, None),
+        ({(11, False): False, (3, False): True}, {10: True, 2: True}, None),
+        ({(11, False): False, (3, False): False}, {10: False, 2: False}, None),
+        ({(11, False): False, (3, False): False}, {10: True, 2: True}, True),
+        ({(11, False): True, (3, False): True}, {10: False, 2: False}, False),
+    ],
+)
+def test_permanent_light_requires_all_confirmed_states(
+    integration, modes, lights, expected
+):
+    coordinator = _l830(integration)
+    coordinator.lc_modes = modes
+    coordinator.is_on = lights
+    assert coordinator.permanent_light is expected
+
+
+@pytest.mark.parametrize("remote", ["000B", "0008", "7FFC", "7FFF"])
+def test_options_reject_remote_range_overlaps_and_overflow(integration, remote):
+    coordinator = _l830(integration)
+    coordinator.entry.data["element_count"] = 4
+    coordinator.entry.data.pop("imported_elements", None)
+    flow = integration.flow.SteinelOptionsFlow()
+    flow.config_entry = types.SimpleNamespace(data=coordinator.entry.data, options={})
+    result = asyncio.run(flow.async_step_init({"remote_node": remote}))
+    assert result["errors"] == {"remote_node": "invalid_remote_node"}
+
+
+def test_remote_validation_checks_other_entries_in_same_mesh(integration):
+    helpers = importlib.import_module(
+        f"{integration.coordinator.__package__}.mesh_group"
+    )
+    coordinator = _l830(integration)
+    data = {**coordinator.entry.data, "element_count": 4, "imported_elements": []}
+    other = types.SimpleNamespace(
+        data={**data, "unicast_address": 20, "source_address": 30},
+        options={"remote_node": "0028"},
+    )
+    for remote in ("0016", "001C", "0029"):
+        with pytest.raises(ValueError):
+            helpers.validate_remote_address(remote, data, other_entries=[other])
+    other.data["net_key"] = "44" * 16
+    assert helpers.validate_remote_address("0016", data, other_entries=[other]) == 22
+
+
+def test_remote_mirroring_is_restricted_to_supported_model(integration):
+    coordinator = _l830(integration)
+    coordinator.entry.data["product_id"] = 7801
+    assert coordinator.remote_primary is None
+
+
+def test_runtime_remote_range_cannot_conflict_with_other_entry(integration):
+    coordinator = _l830(integration)
+    coordinator.entry.entry_id = "local"
+    other = types.SimpleNamespace(
+        entry_id="other",
+        data={**coordinator.entry.data, "source_address": 4, "unicast_address": 20},
+        options={},
+    )
+    coordinator.hass = types.SimpleNamespace(
+        config_entries=types.SimpleNamespace(
+            async_entries=lambda _: [coordinator.entry, other]
+        )
+    )
+    assert coordinator.remote_primary is None
 
 
 def test_on_power_up_is_read_and_set_per_node(integration):

@@ -43,7 +43,10 @@ async def _async_update_listener(
     if (
         runtime_data
         and runtime_data.loaded_options == dict(entry.options)
-        and CONF_ELEMENTS in entry.data
+        and (
+            CONF_ELEMENTS in entry.data
+            or getattr(runtime_data, "_setup_pending", False)
+        )
     ):
         return
     await hass.config_entries.async_reload(entry.entry_id)

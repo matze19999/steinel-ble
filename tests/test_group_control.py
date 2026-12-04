@@ -84,6 +84,17 @@ def test_group_transport_error_is_reported(integration):
     assert coordinator._light_commands == 0
 
 
+@pytest.mark.parametrize(
+    "group,brightness", [(0xFFFF, None), (0x0001, None), (0xC000, 256), (0xC000, -1)]
+)
+def test_invalid_group_commands_do_not_send(integration, group, brightness):
+    coordinator = _group_coordinator(integration)
+    with pytest.raises(ValueError):
+        asyncio.run(coordinator.async_set_group(group, on=True, brightness=brightness))
+    coordinator.node.send_access.assert_not_awaited()
+    assert coordinator._light_commands == 0
+
+
 def test_options_flow_normalises_group_address(integration):
     flow = integration.flow.SteinelOptionsFlow()
     flow.config_entry = types.SimpleNamespace(data={}, options={})

@@ -28,8 +28,8 @@ from .const import (
     MODEL_LIGHT_LIGHTNESS_SERVER,
 )
 from .coordinator import SteinelCoordinator
-from .group import parse_group_address
 from .mesh import ElementComposition
+from .mesh_group import parse_group_address
 
 
 async def async_setup_entry(

@@ -16,7 +16,7 @@ from tests.test_import_setup import integration as integration  # noqa: F401
 def _group_module(integration):
     import importlib
 
-    return importlib.import_module(f"{integration.coordinator.__package__}.group")
+    return importlib.import_module(f"{integration.coordinator.__package__}.mesh_group")
 
 
 @pytest.mark.parametrize(

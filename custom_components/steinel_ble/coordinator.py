@@ -492,6 +492,14 @@ class SteinelCoordinator:
                             await self.transport.disconnect()
                         await self._async_connect_proxy()
                     if self._setup_pending:
+                        # Reloading before startup has finished would defer
+                        # the connection again, so wait for Home Assistant.
+                        while (
+                            not self._shutting_down
+                            and getattr(self.hass, "state", CoreState.running)
+                            != CoreState.running
+                        ):
+                            await asyncio.sleep(2)
                         # Entities read their initial state while being added,
                         # and sensor entities depend on detected properties:
                         # a regular setup now that the node is reachable

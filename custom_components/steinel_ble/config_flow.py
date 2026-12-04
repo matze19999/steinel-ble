@@ -53,7 +53,7 @@ from .const import (
     MESH_PROXY_SERVICE,
     STEINEL_COMPANY_ID,
 )
-from .group import parse_group_address
+from .mesh_group import parse_group_address
 from .mesh_import import import_mesh_node, node_app_keys, read_mesh_export
 
 _MAC_RE = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$", re.IGNORECASE)

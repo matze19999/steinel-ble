@@ -66,6 +66,9 @@ def integration(monkeypatch):
     modules["homeassistant.const"].CONF_ADDRESS = "address"
     modules["homeassistant.core"].HomeAssistant = object
     modules["homeassistant.core"].callback = lambda fn: fn
+    modules["homeassistant.core"].CoreState = types.SimpleNamespace(
+        running="running", starting="starting", not_running="not_running"
+    )
     modules["homeassistant.helpers.device_registry"].DeviceInfo = dict
 
     class HAError(Exception):
@@ -263,6 +266,42 @@ def test_failed_first_connection_defers_setup_for_known_node(integration):
     coordinator._start_reconnect_monitor.assert_called_once()
     coordinator._start_sensor_polling.assert_not_called()
     coordinator.async_shutdown.assert_not_awaited()
+
+
+@pytest.mark.parametrize("state", ["starting", "not_running"])
+def test_startup_defers_connection_for_known_node(integration, state):
+    coordinator = _coordinator(integration)
+    coordinator.available = False
+    coordinator.hass = types.SimpleNamespace(state=state)
+    asyncio.run(coordinator.async_setup())
+    coordinator._async_connect_proxy.assert_not_awaited()
+    assert not coordinator.available
+    assert coordinator._setup_pending
+    assert coordinator.elements[0].address == 2
+    assert coordinator._disconnect_event.is_set()
+    coordinator._start_reconnect_monitor.assert_called_once()
+
+
+def test_running_instance_still_connects_during_setup(integration):
+    coordinator = _coordinator(integration)
+    coordinator.available = False
+    coordinator.hass = types.SimpleNamespace(state="running")
+    coordinator._async_connect_proxy.side_effect = ConnectionError("No proxy")
+    asyncio.run(coordinator.async_setup())
+    coordinator._async_connect_proxy.assert_awaited_once()
+    assert coordinator._setup_pending
+
+
+def test_startup_without_composition_still_connects(integration):
+    coordinator = _coordinator(integration)
+    coordinator.available = False
+    coordinator.hass = types.SimpleNamespace(state="starting")
+    coordinator.entry.data["existing_mesh"] = False
+    coordinator.entry.data.pop("elements", None)
+    coordinator._async_connect_proxy.side_effect = ConnectionError("No proxy")
+    with pytest.raises(integration.coordinator.ConfigEntryNotReady):
+        asyncio.run(coordinator.async_setup())
+    coordinator._async_connect_proxy.assert_awaited_once()
 
 
 def test_failed_first_connection_without_composition_is_not_ready(integration):

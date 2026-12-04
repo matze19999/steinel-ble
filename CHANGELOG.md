@@ -12,6 +12,11 @@
   the same TID. The group entity's state is assumed and restored after restart.
 - No change to existing entities, bindings or stored keys. Leaving the option
   empty disables the feature.
+- Faster Home Assistant startup: while Home Assistant is still starting, a
+  lamp with a known composition loads its entities immediately (unavailable)
+  and connects in the background, instead of holding up the bootstrap
+  ("Waiting on integrations") for minutes on a weak Bluetooth link. After
+  startup, setup and reloads connect as before.
 
 ## 0.9.0
 

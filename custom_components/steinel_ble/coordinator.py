@@ -12,7 +12,7 @@ from typing import Any
 from bleak.exc import BleakError
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryError,
     ConfigEntryNotReady,
@@ -269,6 +269,18 @@ class SteinelCoordinator:
                     CONF_UNICAST_ADDRESS: DEFAULT_UNICAST_ADDRESS,
                 }
             )
+        hass_state = getattr(getattr(self, "hass", None), "state", CoreState.running)
+        if hass_state != CoreState.running and self._cached_elements() is not None:
+            # During Home Assistant startup a slow or weak BLE link would hold
+            # up the whole bootstrap ("Waiting on integrations") for minutes.
+            # A node with a known composition can load its entities offline
+            # and finish the connection in the background instead.
+            _LOGGER.info(
+                "Deferring the connection to %s until Home Assistant has started",
+                self.address,
+            )
+            self._defer_setup()
+            return
         try:
             if not imported and (
                 CONF_DEVICE_KEY in self.entry.data
@@ -305,12 +317,18 @@ class SteinelCoordinator:
             )
             if self.transport:
                 await self.transport.disconnect()
-            self.transport = self.node = None
-            self.elements = cached
-            self.available = False
-            self._setup_pending = True
-            self._start_reconnect_monitor()
-            self._disconnect_event.set()
+            self._defer_setup()
+
+    def _defer_setup(self) -> None:
+        """Load entities from the stored composition and connect later."""
+        cached = self._cached_elements()
+        assert cached is not None
+        self.transport = self.node = None
+        self.elements = cached
+        self.available = False
+        self._setup_pending = True
+        self._start_reconnect_monitor()
+        self._disconnect_event.set()
 
     def _cached_elements(self) -> list[ElementComposition] | None:
         """Return a stored composition that lets entities load offline."""

@@ -28,6 +28,7 @@ from .const import (
     CONF_DISCONNECT_WHEN_IDLE,
     CONF_ELEMENTS,
     CONF_EXISTING_MESH,
+    CONF_GROUP_ADDRESS,
     CONF_IDLE_DISCONNECT_DELAY,
     CONF_MODEL_SCHEMA_VERSION,
     CONF_NET_KEY,
@@ -52,6 +53,7 @@ from .const import (
     MESH_PROXY_SERVICE,
     STEINEL_COMPANY_ID,
 )
+from .group import parse_group_address
 from .mesh_import import import_mesh_node, node_app_keys, read_mesh_export
 
 _MAC_RE = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$", re.IGNORECASE)
@@ -350,7 +352,15 @@ class SteinelOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        if user_input is not None:
+        errors: dict[str, str] = {}
+        if user_input is not None and CONF_GROUP_ADDRESS in user_input:
+            try:
+                group = parse_group_address(user_input[CONF_GROUP_ADDRESS])
+            except ValueError:
+                errors[CONF_GROUP_ADDRESS] = "invalid_group_address"
+            else:
+                user_input[CONF_GROUP_ADDRESS] = f"{group:04X}" if group else ""
+        if user_input is not None and not errors:
             rescan = user_input.pop("rescan_models", False)
             if rescan:
                 data = dict(self.config_entry.data)
@@ -436,7 +446,14 @@ class SteinelOptionsFlow(OptionsFlow):
                             DEFAULT_ADVERTISEMENT_TIMEOUT,
                         ),
                     ): number(30, 900, 10),
+                    vol.Optional(
+                        CONF_GROUP_ADDRESS,
+                        description={
+                            "suggested_value": options.get(CONF_GROUP_ADDRESS, "")
+                        },
+                    ): TextSelector(TextSelectorConfig()),
                     vol.Required("rescan_models", default=False): BooleanSelector(),
                 }
             ),
+            errors=errors,
         )

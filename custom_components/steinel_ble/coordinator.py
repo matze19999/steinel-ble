@@ -88,6 +88,7 @@ from .const import (
     OP_CONFIG_MODEL_PUBLICATION_STATUS,
     OP_GENERIC_ONOFF_GET,
     OP_GENERIC_ONOFF_SET,
+    OP_GENERIC_ONOFF_SET_UNACK,
     OP_GENERIC_ONOFF_STATUS,
     OP_LIGHT_CTL_GET,
     OP_LIGHT_CTL_SET,
@@ -109,6 +110,7 @@ from .const import (
     OP_LIGHT_LC_PROPERTY_STATUS,
     OP_LIGHT_LIGHTNESS_GET,
     OP_LIGHT_LIGHTNESS_SET,
+    OP_LIGHT_LIGHTNESS_SET_UNACK,
     OP_LIGHT_LIGHTNESS_STATUS,
     OP_SENSOR_GET,
     OP_SENSOR_STATUS,
@@ -176,6 +178,8 @@ class SteinelCoordinator:
         self.last_advertisement: datetime | None = None
         self.advertisement_available = False
         self._light_commands = 0
+        self.group_is_on: dict[int, bool] = {}
+        self.group_brightness: dict[int, int] = {}
         self._suppress_disconnect = False
         self._connection_failed = False
         self._shutting_down = False
@@ -1261,6 +1265,50 @@ class SteinelCoordinator:
         finally:
             self._light_commands -= 1
             self._schedule_state_persist()
+            self._arm_idle_disconnect()
+            self._notify()
+
+    async def async_set_group(
+        self,
+        group: int,
+        *,
+        on: bool,
+        brightness: int | None = None,
+        repeats: int = 2,
+    ) -> None:
+        """Send Generic OnOff or Light Lightness to a Mesh group address.
+
+        The connected node relays the message through the native Mesh, so
+        every lamp subscribed to the group switches, including lamps that
+        Home Assistant cannot reach directly. Group messages have no single
+        replying element, so unacknowledged opcodes are used. The message
+        is repeated with the same TID, which receivers treat as a
+        retransmission rather than a second command.
+        """
+        self._light_commands += 1
+        try:
+            node = await self.async_ensure_connected()
+            tid = node.next_tid()
+            if on and brightness is not None:
+                level = max(1, round(brightness * 65535 / 255))
+                opcode = OP_LIGHT_LIGHTNESS_SET_UNACK
+                parameters = level.to_bytes(2, "little") + bytes((tid,))
+            else:
+                opcode = OP_GENERIC_ONOFF_SET_UNACK
+                parameters = bytes((int(on), tid))
+            for attempt in range(max(1, repeats)):
+                if attempt:
+                    await asyncio.sleep(0.2)
+                await node.send_access(group, opcode, parameters)
+            self.group_is_on[group] = on
+            if on and brightness is not None:
+                self.group_brightness[group] = brightness
+            self.available = True
+            self.last_error = None
+        except (TimeoutError, BleakError, ConnectionError) as err:
+            raise self._command_error(err, group) from err
+        finally:
+            self._light_commands -= 1
             self._arm_idle_disconnect()
             self._notify()
 

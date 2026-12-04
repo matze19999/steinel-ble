@@ -58,10 +58,12 @@
           "disconnect_when_idle": "Release the BLE connection when idle",
           "idle_disconnect_delay": "Idle time before disconnecting (seconds)",
           "advertisement_timeout": "Advertisement reachability timeout (seconds)",
-          "rescan_models": "Rescan models and sensor properties once when saving"
+          "rescan_models": "Rescan models and sensor properties once when saving",
+          "group_address": "Mesh group address to switch all lamps of the group (hex, e.g. C000; empty = off)"
         }
       }
-    }
+    },
+    "error": {"invalid_group_address": "Not a group address. Use C000 to FEFF."}
   },
   "issues": {
     "reset_failed": {
@@ -82,7 +84,8 @@
     },
     "light": {
       "light": {"name": "Light"},
-      "light_control": {"name": "Light control (0x{address})"}
+      "light_control": {"name": "Light control (0x{address})"},
+      "group_light": {"name": "Group (0x{address})"}
     },
     "number": {
       "main_light": {"name": "Main light brightness"},

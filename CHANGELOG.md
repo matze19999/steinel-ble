@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0.1 (fork: group control)
+
+- New option **Mesh group address** (hex, e.g. `C000`). When set, the device
+  gets an additional light entity "Group (0xC000)" that switches and dims every
+  lamp subscribed to that group. The command is sent through this node's
+  existing proxy connection and relayed by the native Mesh, so lamps that Home
+  Assistant cannot reach directly still follow (like the group button in the
+  STEINEL Connect app).
+- Uses unacknowledged Generic OnOff / Light Lightness Set, repeated once with
+  the same TID. The group entity's state is assumed and restored after restart.
+- No change to existing entities, bindings or stored keys. Leaving the option
+  empty disables the feature.
+
 ## 0.9.0
 
 - Integrate friend66-bier's L 270 SC (product 7643, firmware 4.1.29)

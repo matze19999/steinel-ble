@@ -11,11 +11,14 @@ from homeassistant.components.light import (
     ColorMode,
     LightEntity,
 )
+from homeassistant.const import STATE_ON
 from homeassistant.core import callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import SteinelConfigEntry
 from .const import (
+    CONF_GROUP_ADDRESS,
     CTL_TEMP_MAX_KELVIN,
     CTL_TEMP_MIN_KELVIN,
     MODEL_GENERIC_ONOFF_SERVER,
@@ -25,6 +28,7 @@ from .const import (
     MODEL_LIGHT_LIGHTNESS_SERVER,
 )
 from .coordinator import SteinelCoordinator
+from .group import parse_group_address
 from .mesh import ElementComposition
 
 
@@ -50,6 +54,12 @@ async def async_setup_entry(
             MODEL_LIGHT_LC_SERVER,
         }
     ]
+    try:
+        group = parse_group_address(entry.options.get(CONF_GROUP_ADDRESS))
+    except ValueError:
+        group = None
+    if group is not None:
+        entities.append(SteinelGroupLight(coordinator, group))
     async_add_entities(entities)
 
 
@@ -151,6 +161,72 @@ class SteinelMeshLight(LightEntity):
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to acknowledged Mesh state updates."""
+        self.async_on_remove(
+            self.coordinator.async_add_listener(self._handle_coordinator_update)
+        )
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self.async_write_ha_state()
+
+
+class SteinelGroupLight(LightEntity, RestoreEntity):
+    """All lamps of a native Mesh group, switched through this node.
+
+    The command goes to the group address and the lamps relay it among
+    themselves, so a lamp that Home Assistant cannot reach directly still
+    follows. Group messages are unacknowledged, so the state is assumed.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "group_light"
+    _attr_assumed_state = True
+    _attr_color_mode = ColorMode.BRIGHTNESS
+    _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
+
+    def __init__(self, coordinator: SteinelCoordinator, group: int) -> None:
+        self.coordinator = coordinator
+        self.group = group
+        self._attr_unique_id = f"{coordinator.address}_group_{group:04x}"
+        self._attr_device_info = coordinator.device_info
+        self._attr_translation_placeholders = {"address": f"{group:04X}"}
+
+    @property
+    def available(self) -> bool:
+        """Return whether the relaying node has a usable proxy connection."""
+        return self.coordinator.available
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return the last state sent to the group."""
+        return self.coordinator.group_is_on.get(self.group)
+
+    @property
+    def brightness(self) -> int | None:
+        """Return the last brightness sent to the group."""
+        return self.coordinator.group_brightness.get(self.group)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Switch every lamp of the group on."""
+        brightness = kwargs.get(ATTR_BRIGHTNESS)
+        await self.coordinator.async_set_group(
+            self.group, on=True, brightness=brightness
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Switch every lamp of the group off."""
+        await self.coordinator.async_set_group(self.group, on=False)
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the assumed state and follow coordinator updates."""
+        await super().async_added_to_hass()
+        if (
+            self.group not in self.coordinator.group_is_on
+            and (last := await self.async_get_last_state()) is not None
+        ):
+            self.coordinator.group_is_on[self.group] = last.state == STATE_ON
+            if (level := last.attributes.get(ATTR_BRIGHTNESS)) is not None:
+                self.coordinator.group_brightness[self.group] = int(level)
         self.async_on_remove(
             self.coordinator.async_add_listener(self._handle_coordinator_update)
         )

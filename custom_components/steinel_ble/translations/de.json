@@ -58,10 +58,12 @@
           "disconnect_when_idle": "BLE-Verbindung bei Inaktivität freigeben",
           "idle_disconnect_delay": "Leerlaufzeit bis zum Trennen (Sekunden)",
           "advertisement_timeout": "Zeitlimit für Erreichbarkeit per Advertising (Sekunden)",
-          "rescan_models": "Modelle und Sensoreigenschaften beim Speichern einmalig neu erkennen"
+          "rescan_models": "Modelle und Sensoreigenschaften beim Speichern einmalig neu erkennen",
+          "group_address": "Mesh-Gruppenadresse zum Schalten aller Leuchten der Gruppe (hex, z. B. C000; leer = aus)"
         }
       }
-    }
+    },
+    "error": {"invalid_group_address": "Keine Gruppenadresse. Erlaubt sind C000 bis FEFF."}
   },
   "issues": {
     "reset_failed": {
@@ -80,7 +82,8 @@
     "device_tracker": {"reachability": {"name": "Erreichbarkeit"}},
     "light": {
       "light": {"name": "Licht"},
-      "light_control": {"name": "Lichtsteuerung (0x{address})"}
+      "light_control": {"name": "Lichtsteuerung (0x{address})"},
+      "group_light": {"name": "Gruppe (0x{address})"}
     },
     "number": {
       "main_light": {"name": "Hauptlichthelligkeit"},

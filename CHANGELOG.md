@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0.3
+
+- Fix: the group light and the permanent-light switch no longer use the
+  reserved entity attribute `group` (Home Assistant refused to add the switch).
+- Options saved while an entry is still connecting are applied by a reload
+  once setup has finished.
+
 ## 0.9.0.2 (fork: second lamp via Mesh, permanent light)
 
 - New option **Second lamp through the Mesh** (primary unicast address, e.g.

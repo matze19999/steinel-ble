@@ -116,7 +116,7 @@ class SteinelPermanentLightSwitch(SwitchEntity, RestoreEntity):
 
     def __init__(self, coordinator, group: int | None) -> None:
         self.coordinator = coordinator
-        self.group = group
+        self.group_address = group
         self._assumed: bool | None = None
         suffix = f"group_{group:04x}" if group is not None else "node"
         self._attr_unique_id = f"{coordinator.address}_permanent_light_{suffix}"
@@ -142,7 +142,9 @@ class SteinelPermanentLightSwitch(SwitchEntity, RestoreEntity):
     @property
     def extra_state_attributes(self) -> dict[str, object]:
         return {
-            "group_address": (f"{self.group:04X}" if self.group is not None else None),
+            "group_address": (
+                f"{self.group_address:04X}" if self.group_address is not None else None
+            ),
             "controllers": [
                 f"{address:04X}" for address in self.coordinator.lc_controllers
             ],
@@ -153,11 +155,11 @@ class SteinelPermanentLightSwitch(SwitchEntity, RestoreEntity):
         self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs) -> None:
-        await self.coordinator.async_set_permanent_light(self.group, True)
+        await self.coordinator.async_set_permanent_light(self.group_address, True)
         self._assumed = True
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs) -> None:
-        await self.coordinator.async_set_permanent_light(self.group, False)
+        await self.coordinator.async_set_permanent_light(self.group_address, False)
         self._assumed = False
         self.async_write_ha_state()

@@ -190,7 +190,7 @@ class SteinelGroupLight(LightEntity, RestoreEntity):
 
     def __init__(self, coordinator: SteinelCoordinator, group: int) -> None:
         self.coordinator = coordinator
-        self.group = group
+        self.group_address = group
         self._attr_unique_id = f"{coordinator.address}_group_{group:04x}"
         self._attr_device_info = coordinator.device_info
         self._attr_translation_placeholders = {"address": f"{group:04X}"}
@@ -203,34 +203,34 @@ class SteinelGroupLight(LightEntity, RestoreEntity):
     @property
     def is_on(self) -> bool | None:
         """Return the last state sent to the group."""
-        return self.coordinator.group_is_on.get(self.group)
+        return self.coordinator.group_is_on.get(self.group_address)
 
     @property
     def brightness(self) -> int | None:
         """Return the last brightness sent to the group."""
-        return self.coordinator.group_brightness.get(self.group)
+        return self.coordinator.group_brightness.get(self.group_address)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Switch every lamp of the group on."""
         brightness = kwargs.get(ATTR_BRIGHTNESS)
         await self.coordinator.async_set_group(
-            self.group, on=True, brightness=brightness
+            self.group_address, on=True, brightness=brightness
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Switch every lamp of the group off and back to sensor automatic."""
-        await self.coordinator.async_set_permanent_light(self.group, False)
+        await self.coordinator.async_set_permanent_light(self.group_address, False)
 
     async def async_added_to_hass(self) -> None:
         """Restore the assumed state and follow coordinator updates."""
         await super().async_added_to_hass()
         if (
-            self.group not in self.coordinator.group_is_on
+            self.group_address not in self.coordinator.group_is_on
             and (last := await self.async_get_last_state()) is not None
         ):
-            self.coordinator.group_is_on[self.group] = last.state == STATE_ON
+            self.coordinator.group_is_on[self.group_address] = last.state == STATE_ON
             if (level := last.attributes.get(ATTR_BRIGHTNESS)) is not None:
-                self.coordinator.group_brightness[self.group] = int(level)
+                self.coordinator.group_brightness[self.group_address] = int(level)
         self.async_on_remove(
             self.coordinator.async_add_listener(self._handle_coordinator_update)
         )

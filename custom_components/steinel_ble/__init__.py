@@ -28,6 +28,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: SteinelConfigEntry) -> b
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    if coordinator.loaded_options != dict(entry.options):
+        # Options saved while this entry was still connecting reached no
+        # update listener; apply them now instead of silently ignoring them.
+        hass.config_entries.async_schedule_reload(entry.entry_id)
     return True
 
 

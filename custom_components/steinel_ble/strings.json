@@ -13,33 +13,52 @@
     "step": {
       "bluetooth_confirm": {
         "description": "Set up {name} ({address}). The device will be provisioned when the integration starts. Leave the OOB key empty for No OOB provisioning.",
-        "data": {"static_oob": "Static OOB key (optional)", "existing_mesh": "Keep existing Mesh: import STEINEL App JSON"},
+        "data": {
+          "static_oob": "Static OOB key (optional)",
+          "existing_mesh": "Keep existing Mesh: import STEINEL App JSON"
+        },
         "title": "Set up Steinel Connect device"
       },
       "reset_help": {
         "description": "{name} ({address}) already belongs to a Mesh. To keep its settings, enable the JSON import below; no reset or power cycle is needed. Otherwise, close the STEINEL app and other Bluetooth clients, briefly power the light off and on, and immediately submit this form to reset and provision it.",
-        "data": {"static_oob": "Static OOB key (optional)", "existing_mesh": "Keep existing Mesh: import STEINEL App JSON"},
+        "data": {
+          "static_oob": "Static OOB key (optional)",
+          "existing_mesh": "Keep existing Mesh: import STEINEL App JSON"
+        },
         "title": "Prepare light for Mesh reset"
       },
       "user": {
         "description": "Select a discovered Steinel Bluetooth Mesh device or enter its Bluetooth address.",
-        "data": {"address": "Bluetooth address", "static_oob": "Static OOB key (optional)", "existing_mesh": "Keep existing Mesh: import STEINEL App JSON"},
+        "data": {
+          "address": "Bluetooth address",
+          "static_oob": "Static OOB key (optional)",
+          "existing_mesh": "Keep existing Mesh: import STEINEL App JSON"
+        },
         "title": "Add Steinel Connect device"
       },
       "mesh_import": {
         "title": "Import existing STEINEL Mesh",
         "description": "Paste the contents of the JSON exported by the STEINEL Connect app. Reset and provisioning are skipped, preserving groups, scenes and sensor settings. Only the selected node's credentials and bound models are stored. Close the app while Home Assistant connects over Bluetooth.",
-        "data": {"mesh_json": "STEINEL Mesh JSON"}
+        "data": {
+          "mesh_json": "STEINEL Mesh JSON"
+        }
       },
       "mesh_node": {
         "title": "Select the exported device",
         "description": "Choose the node matching the Bluetooth address entered earlier. The phone's provisioner and excluded nodes are omitted.",
-        "data": {"node": "Device"}
+        "data": {
+          "node": "Device"
+        }
       },
       "mesh_credentials": {
         "title": "Mesh sender and runtime state",
         "description": "Choose an existing bound AppKey. Reserve a separate unused unicast source for this HA entry in your network's address allocation; never use the phone's or a lamp's address. Enter the current IV Index if known, or 0 as an initial value. On connection, the integration verifies Mesh beacons with your NetKey and synchronizes IV state automatically. Sequence 0 is valid only for a source never used before. When restoring a previously used source, enter its next unused sequence. Addresses are hexadecimal (e.g. 7FFE); IV Index and sequence are decimal.",
-        "data": {"app_key_index": "AppKey index", "source_address": "Reserved HA source address (hexadecimal)", "iv_index": "Current IV Index (decimal)", "sequence": "Next unused sequence number (decimal)"}
+        "data": {
+          "app_key_index": "AppKey index",
+          "source_address": "Reserved HA source address (hexadecimal)",
+          "iv_index": "Current IV Index (decimal)",
+          "sequence": "Next unused sequence number (decimal)"
+        }
       }
     }
   },
@@ -59,45 +78,81 @@
           "idle_disconnect_delay": "Idle time before disconnecting (seconds)",
           "advertisement_timeout": "Advertisement reachability timeout (seconds)",
           "rescan_models": "Rescan models and sensor properties once when saving",
-          "group_address": "Mesh group address to switch all lamps of the group (hex, e.g. C000; empty = off)"
+          "group_address": "Mesh group address to switch all lamps of the group (hex, e.g. C000; empty = off)",
+          "remote_node": "Second lamp reached through the Mesh: its primary unicast address (hex, e.g. 0002; empty = off)"
         }
       }
     },
-    "error": {"invalid_group_address": "Not a group address. Use C000 to FEFF."}
+    "error": {
+      "invalid_group_address": "Not a group address. Use C000 to FEFF.",
+      "invalid_remote_node": "Not a unicast address of another lamp. Use 0001 to 7FFF."
+    }
   },
   "issues": {
     "reset_failed": {
       "title": "Mesh reset failed for {name}",
       "description": "Close the STEINEL app and every other Bluetooth client completely. Briefly disconnect the lamp from mains power, restore power, and immediately start the repair. The reset is accepted only during a short startup window.",
       "fix_flow": {
-        "step": {"init": {
-          "title": "Retry Mesh reset",
-          "description": "Completely close the STEINEL app and other Bluetooth clients. Switch {name} off at the mains, wait briefly, switch it on, then press Submit immediately. Home Assistant will retry reset and setup in the short startup window."
-        }},
-        "abort": {"entry_missing": "The integration entry no longer exists."}
+        "step": {
+          "init": {
+            "title": "Retry Mesh reset",
+            "description": "Completely close the STEINEL app and other Bluetooth clients. Switch {name} off at the mains, wait briefly, switch it on, then press Submit immediately. Home Assistant will retry reset and setup in the short startup window."
+          }
+        },
+        "abort": {
+          "entry_missing": "The integration entry no longer exists."
+        }
       }
     }
   },
   "entity": {
     "device_tracker": {
-      "reachability": {"name": "Reachability"}
+      "reachability": {
+        "name": "Reachability"
+      }
     },
     "light": {
-      "light": {"name": "Light"},
-      "light_control": {"name": "Light control (0x{address})"},
-      "group_light": {"name": "Group (0x{address})"}
+      "light": {
+        "name": "Light"
+      },
+      "light_control": {
+        "name": "Light control (0x{address})"
+      },
+      "group_light": {
+        "name": "Group (0x{address})"
+      }
     },
     "number": {
-      "main_light": {"name": "Main light brightness"},
-      "basic_light": {"name": "Basic light brightness"},
-      "main_light_time": {"name": "Main light duration"},
-      "basic_light_time": {"name": "Basic light duration"},
-      "fade_on_time": {"name": "Main light fade-on time"},
-      "occupancy_delay": {"name": "Motion response delay"},
-      "motion_range_1": {"name": "Motion range zone 1"},
-      "motion_range_2": {"name": "Motion range zone 2"},
-      "motion_sensitivity": {"name": "Motion sensitivity (0–4)"},
-      "light_threshold": {"name": "Light threshold"}
+      "main_light": {
+        "name": "Main light brightness"
+      },
+      "basic_light": {
+        "name": "Basic light brightness"
+      },
+      "main_light_time": {
+        "name": "Main light duration"
+      },
+      "basic_light_time": {
+        "name": "Basic light duration"
+      },
+      "fade_on_time": {
+        "name": "Main light fade-on time"
+      },
+      "occupancy_delay": {
+        "name": "Motion response delay"
+      },
+      "motion_range_1": {
+        "name": "Motion range zone 1"
+      },
+      "motion_range_2": {
+        "name": "Motion range zone 2"
+      },
+      "motion_sensitivity": {
+        "name": "Motion sensitivity (0–4)"
+      },
+      "light_threshold": {
+        "name": "Light threshold"
+      }
     },
     "select": {
       "operating_profile": {
@@ -106,13 +161,29 @@
           "automatic": "Fully automatic",
           "semi_automatic": "Semi-automatic",
           "switch": "Switch mode",
-          "nightmatic": "Nightmatic"
+          "nightmatic": "Nightmatic",
+          "sensor_nightmatic": "Sensor Nightmatic"
+        }
+      },
+      "power_on_behavior": {
+        "name": "Power-on behaviour",
+        "state": {
+          "off": "Off",
+          "default": "On (default brightness)",
+          "restore": "Restore last state"
         }
       }
     },
     "switch": {
-      "automatic_light_control": {"name": "Automatic light control"},
-      "occupancy_automation": {"name": "Motion automation"}
+      "automatic_light_control": {
+        "name": "Automatic light control"
+      },
+      "occupancy_automation": {
+        "name": "Motion automation"
+      },
+      "permanent_light": {
+        "name": "Permanent light"
+      }
     }
   }
 }

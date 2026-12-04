@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.0.2 (fork: second lamp via Mesh, permanent light)
+
+- New option **Second lamp through the Mesh** (primary unicast address, e.g.
+  `0002`). The other lamp of the same model is read and written through this
+  node's connection and gets its own device ("… Mesh 0x0002") with light,
+  light control, motion, lux, LC settings and switches. Its element layout is
+  mirrored from the connected lamp.
+- L 830 SC daylight sensor: the plain SIG Sensor Server element is now read
+  with SIG Sensor Get and exposed as an illuminance sensor.
+- **Operating mode** select (fully automatic, semi-automatic, switch mode,
+  Nightmatic, sensor Nightmatic) for the L 830 SC, per lamp.
+- **Power-on behaviour** select (off, on, restore) per lamp (Generic OnPowerUp).
+- **Permanent light** switch: on = all lamps on at full lightness, automatic
+  light control off; off = lamps off and automatic light control plus motion
+  input back on. Uses the group address when configured.
+- Switching the group light or a lamp's light off now hands the lamp back to
+  its sensor (automatic mode on), because direct light control leaves it.
+- No stored keys or existing unique IDs change; leaving the new option empty
+  keeps the previous behaviour.
+
 ## 0.9.0.1 (fork: group control)
 
 - New option **Mesh group address** (hex, e.g. `C000`). When set, the device

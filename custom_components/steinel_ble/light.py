@@ -41,9 +41,9 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     entities = [
         SteinelMeshLight(coordinator, element)
-        for element in coordinator.elements
+        for element in coordinator.all_elements
         if (
-            element.address == coordinator.entry.data["unicast_address"]
+            element.address in coordinator.node_primaries
             and MODEL_GENERIC_ONOFF_SERVER in element.sig_models
         )
         or element.sig_models
@@ -75,7 +75,7 @@ class SteinelMeshLight(LightEntity):
         self.coordinator = coordinator
         self.element = element
         self._attr_unique_id = f"{coordinator.address}_{element.address:04x}_light"
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = coordinator.device_info_for(element.address)
         if MODEL_LIGHT_LC_SERVER in element.sig_models and not element.sig_models & {
             MODEL_LIGHT_LIGHTNESS_SERVER,
             MODEL_LIGHT_CTL_SERVER,
@@ -152,12 +152,16 @@ class SteinelMeshLight(LightEntity):
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Turn off this element."""
+        """Turn off this element and hand the lamp back to its sensor."""
         await self.coordinator.async_set_light(
             self.element.address,
             on=False,
             use_lc=MODEL_LIGHT_LC_SERVER in self.element.sig_models,
         )
+        if MODEL_LIGHT_LC_SERVER not in self.element.sig_models:
+            await self.coordinator.async_restore_automatic(
+                self.coordinator.node_primary(self.element.address)
+            )
 
     async def async_added_to_hass(self) -> None:
         """Subscribe to acknowledged Mesh state updates."""
@@ -214,8 +218,8 @@ class SteinelGroupLight(LightEntity, RestoreEntity):
         )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Switch every lamp of the group off."""
-        await self.coordinator.async_set_group(self.group, on=False)
+        """Switch every lamp of the group off and back to sensor automatic."""
+        await self.coordinator.async_set_permanent_light(self.group, False)
 
     async def async_added_to_hass(self) -> None:
         """Restore the assumed state and follow coordinator updates."""

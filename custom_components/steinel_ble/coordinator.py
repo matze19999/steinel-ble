@@ -48,6 +48,7 @@ from .const import (
     CONF_NODE_STATE,
     CONF_PRODUCT_ID,
     CONF_PROVISION_ATTEMPTS,
+    CONF_REMOTE_NODE,
     CONF_RESTORE_BRIGHTNESS,
     CONF_SENSOR_INTERVAL,
     CONF_SENSOR_PROPERTIES,
@@ -67,6 +68,7 @@ from .const import (
     DEFAULT_SENSOR_INTERVAL,
     DEFAULT_UNICAST_ADDRESS,
     DOMAIN,
+    L830_PRODUCT_ID,
     MESH_PROVISIONING_DATA_IN,
     MESH_PROVISIONING_DATA_OUT,
     MESH_PROVISIONING_SERVICE,
@@ -74,6 +76,7 @@ from .const import (
     MESH_PROXY_DATA_OUT,
     MESH_PROXY_SERVICE,
     MODEL_GENERIC_ONOFF_SERVER,
+    MODEL_GENERIC_POWER_ONOFF_SERVER,
     MODEL_LIGHT_CTL_SERVER,
     MODEL_LIGHT_HSL_SERVER,
     MODEL_LIGHT_LC_SERVER,
@@ -90,6 +93,9 @@ from .const import (
     OP_GENERIC_ONOFF_SET,
     OP_GENERIC_ONOFF_SET_UNACK,
     OP_GENERIC_ONOFF_STATUS,
+    OP_GENERIC_ONPOWERUP_GET,
+    OP_GENERIC_ONPOWERUP_SET,
+    OP_GENERIC_ONPOWERUP_STATUS,
     OP_LIGHT_CTL_GET,
     OP_LIGHT_CTL_SET,
     OP_LIGHT_CTL_STATUS,
@@ -98,6 +104,7 @@ from .const import (
     OP_LIGHT_HSL_STATUS,
     OP_LIGHT_LC_MODE_GET,
     OP_LIGHT_LC_MODE_SET,
+    OP_LIGHT_LC_MODE_SET_UNACK,
     OP_LIGHT_LC_MODE_STATUS,
     OP_LIGHT_LC_OCCUPANCY_GET,
     OP_LIGHT_LC_OCCUPANCY_SET,
@@ -115,12 +122,14 @@ from .const import (
     OP_SENSOR_GET,
     OP_SENSOR_STATUS,
     OP_STEINEL_SENSOR_DATA_STATUS,
+    OPERATING_PROFILES,
     SENSOR_SCHEMA_VERSION,
     STEINEL_COMPANY_ID,
 )
 from .direct import DirectResetClient
 from .gatt import MeshGattTransport
 from .mesh import ElementComposition, MeshNode
+from .mesh_group import parse_unicast_address
 from .provisioning import Provisioner, ProvisioningError
 from .sensor_protocol import (
     SENSOR_PROPERTIES,
@@ -155,6 +164,8 @@ class SteinelCoordinator:
         self.lc_modes: dict[tuple[int, bool], bool] = {}
         self.sensor_settings: dict[tuple[int, int], bytes] = {}
         self.l810_profile: int | None = None
+        self.operating_profiles: dict[int, int] = {}
+        self.on_power_up: dict[int, int] = {}
         self._lc_lock = asyncio.Lock()
         self._listeners: list[Callable[[], None]] = []
         self._sensor_request_lock = asyncio.Lock()
@@ -221,6 +232,119 @@ class SteinelCoordinator:
         )
 
     @property
+    def primary_address(self) -> int:
+        """Return the primary element address of the connected node."""
+        return int(self.entry.data.get(CONF_UNICAST_ADDRESS, DEFAULT_UNICAST_ADDRESS))
+
+    @property
+    def remote_primary(self) -> int | None:
+        """Return the configured remote node reached through the Mesh.
+
+        The remote node is another lamp of the same Mesh that Home Assistant
+        does not connect to directly. It is assumed to have the same element
+        layout as the connected node, which holds for two lamps of one model.
+        """
+        try:
+            remote = parse_unicast_address(
+                getattr(self, "loaded_options", {}).get(CONF_REMOTE_NODE)
+            )
+        except ValueError:
+            return None
+        if remote is None or not self.elements:
+            return None
+        count = len(self.elements)
+        primary = self.primary_address
+        if abs(remote - primary) < count or remote + count - 1 > 0x7FFF:
+            return None
+        return remote
+
+    @property
+    def remote_elements(self) -> list[ElementComposition]:
+        """Return the remote node's elements, mirrored from this node."""
+        remote = self.remote_primary
+        if remote is None:
+            return []
+        offset = remote - self.primary_address
+        return [
+            ElementComposition(
+                element.address + offset,
+                set(element.sig_models),
+                set(element.vendor_models),
+            )
+            for element in self.elements
+        ]
+
+    @property
+    def all_elements(self) -> list[ElementComposition]:
+        """Return the connected node's and the remote node's elements."""
+        return [*self.elements, *self.remote_elements]
+
+    @property
+    def node_primaries(self) -> list[int]:
+        """Return the primary address of every node handled by this entry."""
+        remote = self.remote_primary
+        return [self.primary_address] + ([remote] if remote is not None else [])
+
+    def node_primary(self, address: int) -> int:
+        """Return the primary address of the node that owns an element."""
+        remote = self.remote_primary
+        if remote is not None and remote <= address < remote + len(self.elements):
+            return remote
+        return self.primary_address
+
+    def is_remote(self, address: int) -> bool:
+        """Return whether an element belongs to the remote node."""
+        return self.node_primary(address) != self.primary_address
+
+    def device_info_for(self, address: int) -> DeviceInfo:
+        """Return the device that an element's entities belong to."""
+        if not self.is_remote(address):
+            return self.device_info
+        remote = self.node_primary(address)
+        product_id = self.entry.data.get(CONF_PRODUCT_ID)
+        return DeviceInfo(
+            identifiers={(DOMAIN, f"{self.address}_mesh_{remote:04x}")},
+            manufacturer="Steinel",
+            model=(
+                f"Connect product {product_id} (via Mesh)"
+                if product_id is not None
+                else "Connect Bluetooth Mesh (via Mesh)"
+            ),
+            name=f"{self.entry.title} Mesh 0x{remote:04X}",
+            via_device=(DOMAIN, self.address),
+        )
+
+    @property
+    def sensor_properties(self) -> dict[str, list[str]]:
+        """Return the sensor properties of every handled element.
+
+        The L 830 SC exposes its daylight sensor on the fourth element as a
+        plain SIG Sensor Server without the STEINEL extension, which the
+        vendor probe does not find; it is added from the known layout.
+        """
+        own: dict[str, list[str]] = {
+            key: list(value)
+            for key, value in self.entry.data.get(CONF_SENSOR_PROPERTIES, {}).items()
+        }
+        if str(self.entry.data.get(CONF_PRODUCT_ID)) == L830_PRODUCT_ID:
+            lux = self.primary_address + 3
+            if any(
+                element.address == lux and MODEL_SENSOR_SERVER in element.sig_models
+                for element in self.elements
+            ):
+                names = own.setdefault(str(lux), [])
+                if "illuminance" not in names:
+                    names.append("illuminance")
+        remote = self.remote_primary
+        if remote is None:
+            return own
+        offset = remote - self.primary_address
+        result = dict(own)
+        for key, names in own.items():
+            result[str(int(key) + offset)] = list(names)
+        return result
+
+    @property
     def reachable(self) -> bool:
         """Return reachability from an active proxy or recent advertising."""
         connected = bool(
@@ -232,15 +356,18 @@ class SteinelCoordinator:
 
     def supports_sensor_lighting(self, address: int) -> bool:
         """Find an LC controller with occupancy sensing anywhere on its node."""
+        elements = self.all_elements
         if not any(
             element.address == address and MODEL_LIGHT_LC_SERVER in element.sig_models
-            for element in self.elements
+            for element in elements
         ):
             return False
-        detected = self.entry.data.get(CONF_SENSOR_PROPERTIES, {})
+        detected = self.sensor_properties
+        node = self.node_primary(address)
         return any(
             {"motion", "presence"}.intersection(detected.get(str(element.address), []))
-            for element in self.elements
+            for element in elements
+            if self.node_primary(element.address) == node
         )
 
     async def async_setup(self) -> None:
@@ -831,10 +958,10 @@ class SteinelCoordinator:
         """Best-effort initial state queries for every exposed light element."""
         if self.node is None:
             return
-        primary = self.entry.data[CONF_UNICAST_ADDRESS]
-        for element in self.elements:
+        primaries = set(self.node_primaries)
+        for element in self.all_elements:
             is_light = (
-                element.address == primary
+                element.address in primaries
                 and MODEL_GENERIC_ONOFF_SERVER in element.sig_models
             ) or bool(
                 element.sig_models
@@ -1264,7 +1391,7 @@ class SteinelCoordinator:
                 and any(
                     element.address == address
                     and MODEL_LIGHT_LIGHTNESS_SERVER in element.sig_models
-                    for element in self.elements
+                    for element in self.all_elements
                 )
                 and self._option(CONF_RESTORE_BRIGHTNESS, DEFAULT_RESTORE_BRIGHTNESS)
             ):
@@ -1418,8 +1545,23 @@ class SteinelCoordinator:
         try:
             node = await self.async_ensure_connected()
             product_id = str(self.entry.data.get(CONF_PRODUCT_ID))
-            if product_id == "7801" or (
-                product_id == "7643" and property_id == SENSOR_PROPERTIES["illuminance"]
+            # A known element with a SIG Sensor Server but without the STEINEL
+            # extension (the L 830 SC daylight sensor) only answers SIG Gets.
+            plain_sig = any(
+                element.address == address
+                and MODEL_SENSOR_SERVER in getattr(element, "sig_models", ())
+                and (STEINEL_COMPANY_ID, MODEL_STEINEL_SENSOR_EXTENSION)
+                not in getattr(element, "vendor_models", ())
+                for element in getattr(self, "elements", [])
+                + (self.remote_elements if hasattr(self, "elements") else [])
+            )
+            if (
+                product_id == "7801"
+                or (
+                    product_id == "7643"
+                    and property_id == SENSOR_PROPERTIES["illuminance"]
+                )
+                or plain_sig
             ):
                 # These split illuminance elements require unfiltered SIG queries.
                 async with self._sensor_request_lock:
@@ -1541,9 +1683,17 @@ class SteinelCoordinator:
 
     async def async_get_l810_profile(self) -> int:
         """Read the active L 810 operating profile."""
+        return await self.async_get_operating_profile(self.primary_address)
+
+    async def async_set_l810_profile(self, profile: int) -> None:
+        """Activate and remember a built-in L 810 operating profile."""
+        await self.async_set_operating_profile(self.primary_address, profile)
+
+    async def async_get_operating_profile(self, primary: int) -> int:
+        """Read the active STEINEL operating profile of one node."""
         try:
             node = await self.async_ensure_connected()
-            controller = self.entry.data[CONF_UNICAST_ADDRESS] + 1
+            controller = primary + 1
             async with self._lc_lock:
                 src, opcode, parameters = await node.request_vendor(
                     controller,
@@ -1558,23 +1708,29 @@ class SteinelCoordinator:
                 raise ValueError("Unexpected STEINEL profile response")
             if len(parameters) != 4 or not parameters.startswith(b"\x1f\x00"):
                 raise ValueError("Malformed STEINEL profile response")
-            self.l810_profile = int.from_bytes(parameters[2:4], "little")
-            self._notify()
-            return self.l810_profile
+            profile = int.from_bytes(parameters[2:4], "little")
+            self._store_operating_profile(primary, profile)
+            return profile
         except (TimeoutError, BleakError, ConnectionError) as err:
-            raise self._command_error(
-                err, self.entry.data[CONF_UNICAST_ADDRESS] + 1
-            ) from err
+            raise self._command_error(err, primary + 1) from err
         finally:
             self._arm_idle_disconnect()
 
-    async def async_set_l810_profile(self, profile: int) -> None:
-        """Activate and remember a built-in L 810 operating profile."""
-        if profile not in (3, 4, 5, 6):
+    @callback
+    def _store_operating_profile(self, primary: int, profile: int) -> None:
+        if not hasattr(self, "operating_profiles"):
+            self.operating_profiles = {}
+        self.operating_profiles[primary] = profile
+        if primary == self.primary_address:
+            self.l810_profile = profile
+        self._notify()
+
+    async def async_set_operating_profile(self, primary: int, profile: int) -> None:
+        """Activate a built-in STEINEL operating profile on one node."""
+        if profile not in OPERATING_PROFILES:
             raise ValueError("Unsupported STEINEL operating profile")
         try:
             node = await self.async_ensure_connected()
-            primary = self.entry.data[CONF_UNICAST_ADDRESS]
             controller = primary + 1
             scene = profile.to_bytes(2, "little")
             async with self._lc_lock:
@@ -1620,14 +1776,145 @@ class SteinelCoordinator:
                     )
                     if not self._store_lc_mode(controller, True, status):
                         raise ValueError("STEINEL motion automation was not enabled")
-                self.l810_profile = profile
-                self._notify()
+                self._store_operating_profile(primary, profile)
         except (TimeoutError, BleakError, ConnectionError) as err:
-            raise self._command_error(
-                err, self.entry.data[CONF_UNICAST_ADDRESS] + 1
-            ) from err
+            raise self._command_error(err, primary + 1) from err
         finally:
             self._arm_idle_disconnect()
+
+    async def async_get_on_power_up(self, primary: int) -> int:
+        """Read the Generic OnPowerUp state (0 off, 1 default, 2 restore)."""
+        try:
+            node = await self.async_ensure_connected()
+            async with self._lc_lock:
+                _, data = await node.request(
+                    primary, OP_GENERIC_ONPOWERUP_GET, b"", OP_GENERIC_ONPOWERUP_STATUS
+                )
+            return self._store_on_power_up(primary, data)
+        except (TimeoutError, BleakError, ConnectionError) as err:
+            raise self._command_error(err, primary) from err
+        finally:
+            self._arm_idle_disconnect()
+
+    async def async_set_on_power_up(self, primary: int, value: int) -> int:
+        """Set what the lamp does when mains power returns."""
+        if value not in (0, 1, 2):
+            raise ValueError("Unsupported OnPowerUp value")
+        try:
+            node = await self.async_ensure_connected()
+            async with self._lc_lock:
+                _, data = await node.request(
+                    primary,
+                    OP_GENERIC_ONPOWERUP_SET,
+                    bytes((value,)),
+                    OP_GENERIC_ONPOWERUP_STATUS,
+                )
+            return self._store_on_power_up(primary, data)
+        except (TimeoutError, BleakError, ConnectionError) as err:
+            raise self._command_error(err, primary) from err
+        finally:
+            self._arm_idle_disconnect()
+
+    def _store_on_power_up(self, primary: int, data: bytes) -> int:
+        if len(data) != 1 or data[0] > 2:
+            raise HomeAssistantError("Invalid OnPowerUp response")
+        self.on_power_up[primary] = data[0]
+        self._notify()
+        return data[0]
+
+    def supports_on_power_up(self, primary: int) -> bool:
+        """Return whether a node's primary element has a Power OnOff Server."""
+        return any(
+            element.address == primary
+            and MODEL_GENERIC_POWER_ONOFF_SERVER in element.sig_models
+            for element in self.all_elements
+        )
+
+    @property
+    def lc_controllers(self) -> list[int]:
+        """Return the Light LC controller of every handled node with sensors."""
+        return [
+            element.address
+            for element in self.all_elements
+            if MODEL_LIGHT_LC_SERVER in element.sig_models
+            and self.supports_sensor_lighting(element.address)
+        ]
+
+    @property
+    def permanent_light(self) -> bool | None:
+        """Return whether the lamps run as permanent light (automatic off)."""
+        modes = [self.lc_modes.get((address, False)) for address in self.lc_controllers]
+        known = [mode for mode in modes if mode is not None]
+        if not known:
+            return None
+        return not any(known)
+
+    async def async_restore_automatic(self, primary: int) -> None:
+        """Switch a node's Light LC controller back to automatic mode.
+
+        Direct light control leaves the automatic mode in the lamp. After
+        switching the light off, motion should switch it again, so the
+        controller is re-enabled. A failure is only logged: the light
+        itself has already been switched.
+        """
+        for controller in self.lc_controllers:
+            if self.node_primary(controller) != primary:
+                continue
+            try:
+                await self.async_set_lc_mode(controller, False, True)
+            except HomeAssistantError as err:
+                _LOGGER.warning(
+                    "Automatic mode of 0x%04X was not restored: %s", controller, err
+                )
+
+    async def async_set_permanent_light(
+        self, group: int | None, on: bool, brightness: int | None = None
+    ) -> None:
+        """Switch all lamps to permanent light, or back to sensor automatic.
+
+        On: the lamps are set to a fixed lightness, which also leaves the
+        automatic light control, and the LC controllers are switched off.
+        Off: the lamps are switched off and every LC controller is switched
+        back to automatic mode, so motion switches the light again.
+        The group message reaches every lamp of the group; the controllers
+        known to this entry are additionally confirmed one by one.
+        """
+        if group is not None:
+            await self.async_set_group(
+                group, on=on, brightness=(brightness or 255) if on else None
+            )
+            if not on:
+                try:
+                    node = await self.async_ensure_connected()
+                    for attempt in range(2):
+                        if attempt:
+                            await asyncio.sleep(0.2)
+                        await node.send_access(
+                            group, OP_LIGHT_LC_MODE_SET_UNACK, b"\x01"
+                        )
+                except (TimeoutError, BleakError, ConnectionError) as err:
+                    raise self._command_error(err, group) from err
+        else:
+            for primary in self.node_primaries:
+                await self.async_set_light(
+                    primary,
+                    on=on,
+                    brightness=(brightness or 255) if on else None,
+                )
+        errors: list[str] = []
+        for controller in self.lc_controllers:
+            try:
+                await self.async_set_lc_mode(controller, False, not on)
+                if not on:
+                    await self.async_set_lc_mode(controller, True, True)
+            except HomeAssistantError as err:
+                errors.append(f"0x{controller:04X}: {err}")
+        if errors and len(errors) == len(self.lc_controllers):
+            raise HomeAssistantError(
+                "Light control mode was not confirmed: " + "; ".join(errors)
+            )
+        if errors:
+            _LOGGER.warning("Light control mode not confirmed for %s", errors)
 
     async def _async_l810_motion_poll_loop(self) -> None:
         """Poll L 810 motion after startup without monopolizing Bluetooth."""
@@ -1676,7 +1963,7 @@ class SteinelCoordinator:
 
     def _start_sensor_polling(self) -> None:
         """Start one polling loop for all properties of this node."""
-        properties = self.entry.data.get(CONF_SENSOR_PROPERTIES, {})
+        properties = self.sensor_properties
         if properties and (self._sensor_task is None or self._sensor_task.done()):
             self._sensor_task = self.entry.async_create_background_task(
                 self.hass,
@@ -1707,7 +1994,7 @@ class SteinelCoordinator:
         """Refresh all properties in one low-priority connection session."""
         if self._light_commands:
             return
-        properties = self.entry.data.get(CONF_SENSOR_PROPERTIES, {})
+        properties = self.sensor_properties
         changed = False
         for address_text, names in properties.items():
             for name in names:
@@ -1797,11 +2084,22 @@ class SteinelCoordinator:
             self._sensor_extension_received(src, opcode, parameters)
         if (
             opcode == 0xC76305
-            and src == self.entry.data[CONF_UNICAST_ADDRESS] + 1
+            and src - 1 in self.node_primaries
             and len(parameters) == 4
             and parameters[:2] == b"\x1f\x00"
         ):
-            self.l810_profile = int.from_bytes(parameters[2:], "little")
+            profile = int.from_bytes(parameters[2:], "little")
+            self.operating_profiles = getattr(self, "operating_profiles", {})
+            self.operating_profiles[src - 1] = profile
+            if src - 1 == self.primary_address:
+                self.l810_profile = profile
+        if (
+            opcode == OP_GENERIC_ONPOWERUP_STATUS
+            and len(parameters) == 1
+            and parameters[0] <= 2
+        ):
+            self.on_power_up = getattr(self, "on_power_up", {})
+            self.on_power_up[src] = parameters[0]
         if opcode in (OP_GENERIC_ONOFF_STATUS, OP_LIGHT_LC_ONOFF_STATUS) and parameters:
             self.is_on[src] = bool(parameters[0])
         elif opcode == OP_LIGHT_LIGHTNESS_STATUS and len(parameters) >= 2:

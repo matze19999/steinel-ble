@@ -154,6 +154,11 @@ def _entities(controls):
             controls.hass, controls.entry, switches.extend
         )
     )
+    switches = [
+        entity
+        for entity in switches
+        if isinstance(entity, controls.switch.SteinelLCSwitch)
+    ]
     return numbers, switches
 
 
@@ -257,9 +262,11 @@ def test_sensor_setting_uses_acknowledged_value_and_updates_both_zones(controls)
 
 def test_operating_mode_does_not_change_optimistically_on_timeout(controls):
     coordinator = controls.coordinator
-    coordinator.async_get_l810_profile = AsyncMock(return_value=4)
-    coordinator.async_set_l810_profile = AsyncMock(side_effect=TimeoutError())
-    entity = controls.select.SteinelL810ProfileSelect(coordinator)
+    coordinator.async_get_operating_profile = AsyncMock(return_value=4)
+    coordinator.async_set_operating_profile = AsyncMock(side_effect=TimeoutError())
+    entity = controls.select.SteinelProfileSelect(
+        coordinator, coordinator.primary_address, controls.select.PROFILE_OPTIONS
+    )
 
     async def run():
         await entity.async_added_to_hass()

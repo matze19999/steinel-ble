@@ -21,7 +21,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SteinelConfigEntry
 from .const import (
-    CONF_SENSOR_PROPERTIES,
     MODEL_SENSOR_SERVER,
     MODEL_STEINEL_SENSOR_EXTENSION,
     STEINEL_COMPANY_ID,
@@ -55,12 +54,11 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities(
         SteinelPropertySensor(coordinator, element, name, property_id)
-        for element in coordinator.elements
+        for element in coordinator.all_elements
         if MODEL_SENSOR_SERVER in element.sig_models
         or (STEINEL_COMPANY_ID, MODEL_STEINEL_SENSOR_EXTENSION) in element.vendor_models
         for name, property_id in SENSOR_PROPERTIES.items()
-        if name
-        in entry.data.get(CONF_SENSOR_PROPERTIES, {}).get(str(element.address), [])
+        if name in coordinator.sensor_properties.get(str(element.address), [])
         if name not in ("presence", "motion")
     )
 
@@ -85,7 +83,7 @@ class SteinelPropertySensor(SensorEntity):
         self.property_id = property_id
         self._attr_name = name.replace("_", " ").title()
         self._attr_unique_id = f"{coordinator.address}_{element.address:04x}_{name}"
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = coordinator.device_info_for(element.address)
         device_class, unit = _META.get(name, (None, None))
         self._attr_device_class = device_class
         self._attr_native_unit_of_measurement = unit

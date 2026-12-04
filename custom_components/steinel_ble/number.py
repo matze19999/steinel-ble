@@ -130,11 +130,11 @@ async def async_setup_entry(
     registry = er.async_get(hass)
     supported = {
         element.address
-        for element in coordinator.elements
+        for element in coordinator.all_elements
         if MODEL_LIGHT_LC_SETUP_SERVER in element.sig_models
         and coordinator.supports_sensor_lighting(element.address)
     }
-    for element in coordinator.elements:
+    for element in coordinator.all_elements:
         if element.address in supported:
             continue
         for description in descriptions:
@@ -145,7 +145,7 @@ async def async_setup_entry(
                 registry.async_remove(entity_id)
     entities = list(
         SteinelLCNumber(coordinator, element.address, description)
-        for element in coordinator.elements
+        for element in coordinator.all_elements
         if element.address in supported
         for description in descriptions
     )
@@ -182,7 +182,7 @@ class SteinelLCNumber(NumberEntity, RestoreEntity):
         self.description = description
         self._attr_translation_key = description.key
         self._attr_unique_id = f"{coordinator.address}_{address:04x}_{description.key}"
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = coordinator.device_info_for(address)
         self._attr_native_min_value = description.minimum
         self._attr_native_max_value = description.maximum
         self._attr_native_step = description.step
@@ -296,7 +296,7 @@ class SteinelSensorSettingNumber(NumberEntity):
         self.description = description
         self._attr_translation_key = description.key
         self._attr_unique_id = f"{coordinator.address}_{address:04x}_{description.key}"
-        self._attr_device_info = coordinator.device_info
+        self._attr_device_info = coordinator.device_info_for(address)
         self._attr_native_min_value = description.minimum
         self._attr_native_max_value = description.maximum
         self._attr_native_step = description.step

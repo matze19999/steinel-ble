@@ -111,6 +111,11 @@
     }
   },
   "entity": {
+    "button": {
+      "resume_automation": {"name": "Resume automatic lighting"},
+      "start_light_cycle": {"name": "Start native light cycle"},
+      "read_sensor_values": {"name": "Read sensor values"}
+    },
     "device_tracker": {
       "reachability": {
         "name": "Reachability"

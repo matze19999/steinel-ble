@@ -168,6 +168,8 @@ class SteinelCoordinator:
         self.sensor_values: dict[tuple[int, str], Any] = {}
         self.lc_properties: dict[tuple[int, int], bytes] = {}
         self.lc_modes: dict[tuple[int, bool], bool] = {}
+        self.lc_actions: dict[str, dict[str, Any]] = {}
+        self.sensor_reads: dict[str, dict[str, Any]] = {}
         self.sensor_settings: dict[tuple[int, int], bytes] = {}
         self.l810_profile: int | None = None
         self.operating_profiles: dict[int, int] = {}
@@ -1657,6 +1659,161 @@ class SteinelCoordinator:
             OP_LIGHT_LC_OCCUPANCY_STATUS if occupancy else OP_LIGHT_LC_MODE_STATUS,
         )
         return self._store_lc_mode(address, occupancy, data)
+
+    async def async_lc_action(self, address: int, *, start_cycle: bool = False) -> None:
+        """Enable native automation, optionally generating a Light On event."""
+        if not any(
+            e.address == address and MODEL_LIGHT_LC_SERVER in e.sig_models
+            for e in self.all_elements
+        ):
+            raise HomeAssistantError("No bound Light LC Server at this address")
+        record: dict[str, Any] = {
+            "action": "start_light_cycle" if start_cycle else "resume_automation",
+            "started_at": datetime.now(UTC),
+            "phase": "connecting",
+            "confirmed": False,
+        }
+        self.lc_actions[f"{address:04x}"] = record
+        self._light_commands += 1
+        try:
+            node = await self.async_ensure_connected()
+            async with self._lc_lock:
+
+                async def mode(occupancy, *, write=False):
+                    opcode, response = (
+                        (
+                            OP_LIGHT_LC_OCCUPANCY_SET
+                            if write
+                            else OP_LIGHT_LC_OCCUPANCY_GET,
+                            OP_LIGHT_LC_OCCUPANCY_STATUS,
+                        )
+                        if occupancy
+                        else (
+                            OP_LIGHT_LC_MODE_SET if write else OP_LIGHT_LC_MODE_GET,
+                            OP_LIGHT_LC_MODE_STATUS,
+                        )
+                    )
+                    if write:
+                        self.lc_modes.pop((address, occupancy), None)
+                    src, data = await node.request(
+                        address,
+                        opcode,
+                        b"\x01" if write else b"",
+                        response,
+                        response_matcher=lambda data: (
+                            len(data) == 1 and data[0] in (0, 1)
+                        ),
+                    )
+                    if src != address:
+                        raise HomeAssistantError("Unexpected LC mode response source")
+                    value = self._store_lc_mode(address, occupancy, data)
+                    if write and not value:
+                        raise HomeAssistantError("Requested LC mode was not accepted")
+                    return value
+
+                record["phase"] = "read_modes"
+                record["before"] = {
+                    "mode": await mode(False),
+                    "occupancy": await mode(True),
+                }
+                record["phase"] = "enable_lc"
+                await mode(False, write=True)
+                record["phase"] = "enable_occupancy"
+                await mode(True, write=True)
+                record["after"] = {"mode": True, "occupancy": True}
+                if start_cycle:
+                    record["phase"] = "request_light_on"
+
+                    def matches(data):
+                        return (
+                            len(data) == 1
+                            and data[0] == 1
+                            or len(data) == 3
+                            and data[0] in (0, 1)
+                            and data[1] == 1
+                        )
+
+                    src, status = await self._async_light_request(
+                        node,
+                        address,
+                        OP_LIGHT_LC_ONOFF_SET,
+                        bytes((1, node.next_tid())),
+                        OP_LIGHT_LC_ONOFF_STATUS,
+                        response_matcher=matches,
+                    )
+                    if src != address or not matches(status):
+                        raise HomeAssistantError("LC Light On was not acknowledged")
+                    record["light_status"] = status.hex()
+                record.update(
+                    phase="complete", confirmed=True, completed_at=datetime.now(UTC)
+                )
+        except (TimeoutError, BleakError, ConnectionError) as err:
+            record["error"] = str(err) or type(err).__name__
+            raise self._command_error(err, address) from err
+        except HomeAssistantError as err:
+            record["error"] = str(err)
+            raise
+        finally:
+            self._light_commands -= 1
+            self._arm_idle_disconnect()
+            self._notify()
+
+    async def async_read_sensor_values(self, primary: int) -> None:
+        """Read exposed SIG properties without binding or publishing models."""
+        elements = [
+            e
+            for e in self.all_elements
+            if self.node_primary(e.address) == primary
+            and MODEL_SENSOR_SERVER in e.sig_models
+        ]
+        if primary not in self.node_primaries or not elements:
+            raise HomeAssistantError("No bound SIG Sensor Server on this node")
+        errors: list[str] = []
+
+        def matches(data):
+            try:
+                decode_sensor_status(data)
+            except ValueError:
+                return False
+            return True
+
+        try:
+            node = await self.async_ensure_connected()
+            for element in elements:
+                record: dict[str, Any] = {
+                    "attempted_at": datetime.now(UTC),
+                    "confirmed": False,
+                }
+                self.sensor_reads[f"{element.address:04x}"] = record
+                try:
+                    async with self._sensor_request_lock:
+                        src, data = await node.request(
+                            element.address,
+                            OP_SENSOR_GET,
+                            b"",
+                            OP_SENSOR_STATUS,
+                            timeout=5,
+                            response_matcher=matches,
+                        )
+                    if src != element.address or not matches(data):
+                        raise ValueError("Invalid Sensor Status response")
+                    properties = decode_sensor_status(data)
+                    record.update(
+                        confirmed=True,
+                        raw=data.hex(),
+                        properties=[f"{p:04x}" for p in properties],
+                        received_at=datetime.now(UTC),
+                    )
+                except (TimeoutError, BleakError, ConnectionError, ValueError) as err:
+                    record["error"] = str(err) or type(err).__name__
+                    errors.append(f"0x{element.address:04X}: {record['error']}")
+            if errors:
+                raise HomeAssistantError(
+                    "Sensor reads incomplete: " + "; ".join(errors)
+                )
+        finally:
+            self._arm_idle_disconnect()
+            self._notify()
 
     def _store_lc_mode(self, address: int, occupancy: bool, data: bytes) -> bool:
         if len(data) != 1 or data[0] not in (0, 1):

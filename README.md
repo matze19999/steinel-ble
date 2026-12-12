@@ -400,6 +400,55 @@ address, with the last attempt/success, reason (`startup`, `poll`, `manual`)
 and errors per Get opcode. Debug logs identify successful reads and missing
 replies, which helps compare a complete motion/dimming/off cycle with HA.
 
+### Explicit native automation actions
+
+From v0.12.0, every bound Light LC Server gets two buttons, independently of
+whether the integration has discovered a separate motion/presence sensor:
+
+- **Resume automatic lighting** reads the current LC and occupancy modes and
+  explicitly enables both, requiring confirmed replies. It does not send a
+  main-light brightness/on/off command or change timings, thresholds, scenes
+  or publications. It enables the LC flags; it does not restore a saved app
+  operating profile or infer why automation stopped.
+- **Start native light cycle** enables those modes and sends an LC Light
+  OnOff Set with target On to the controller. The lamp's LC state machine
+  handles its configured timing and transitions. Real motion can extend a
+  cycle; the standby configuration may retain basic light. The command's
+  acknowledgement confirms acceptance, not completion of the full cycle.
+
+These are explicit operations. Normal main-light on/off remains manual and
+does not automatically enable LC settings. The existing permanent-light
+switch still has its own sensor-discovery eligibility. New actions do not
+require that switch to exist. The RS5100 hardware must still verify that its
+firmware resumes motion automation and executes the desired timing sequence.
+
+Use the device page or the standard `button.press` action in an automation:
+
+```yaml
+action: button.press
+target:
+  entity_id: button.your_lamp_resume_automatic_lighting
+```
+
+Select the actual button entity rather than copying the example ID. Each
+operation targets its bound controller address, without group broadcasts or
+an HA turn-off timer. `runtime.lc_actions` records the action, before/after
+modes, current phase, acknowledgement and any error for each controller.
+
+The diagnostic **Read sensor values** button is available when the imported
+or configured node has bound SIG Sensor Servers. It sends one unfiltered
+Sensor Get per such element. Valid decoded motion, presence and lux can then
+create entities through observed-value discovery. The action does not change
+model bindings/publications or start continuous sensor polling. A motion
+entity created from one read does not prove that future motion events will
+be published; firmware support and subsequent reports still need checking.
+
+Compare a read at rest with one during movement, including when daylight
+keeps the light off. `runtime.sensor_reads` contains timestamps, property IDs,
+raw Sensor Status payloads and errors; `sensor_values`/`sensor_raw_values`
+show the existing decoder's results. If the motion properties are absent,
+no movement is invented from the lamp's on/off state.
+
 ### Optional direct status publication for imported lamps
 
 From v0.11.0, *Configure* offers **Send direct light updates to HA only if the

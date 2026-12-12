@@ -11,6 +11,7 @@ PLATFORMS = [
     "number",
     "select",
     "switch",
+    "button",
 ]
 
 CONF_CONNECT_ATTEMPTS = "connect_attempts"

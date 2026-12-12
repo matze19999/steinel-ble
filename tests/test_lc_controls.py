@@ -33,6 +33,7 @@ def controls(integration, monkeypatch):
         "homeassistant.components.switch",
         "homeassistant.components.select",
         "homeassistant.components.light",
+        "homeassistant.components.button",
         "homeassistant.helpers.entity",
         "homeassistant.helpers.entity_registry",
         "homeassistant.helpers.entity_platform",
@@ -54,6 +55,7 @@ def controls(integration, monkeypatch):
     )
     modules["homeassistant.components.switch"].SwitchEntity = Entity
     modules["homeassistant.components.select"].SelectEntity = Entity
+    modules["homeassistant.components.button"].ButtonEntity = Entity
     lights = modules["homeassistant.components.light"]
     lights.LightEntity = Entity
     lights.ColorMode = types.SimpleNamespace(
@@ -63,7 +65,7 @@ def controls(integration, monkeypatch):
         setattr(lights, f"ATTR_{key}", key.lower())
     sys.modules["homeassistant.const"].STATE_ON = "on"
     modules["homeassistant.helpers.entity"].EntityCategory = types.SimpleNamespace(
-        CONFIG="config"
+        CONFIG="config", DIAGNOSTIC="diagnostic"
     )
     modules[
         "homeassistant.helpers.entity_platform"

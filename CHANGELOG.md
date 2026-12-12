@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.12.0
+
+- Add explicit buttons for every bound LC controller, including nodes with
+  no discovered motion/presence entity (#9). Resume automatic lighting reads
+  the current modes and enables LC mode and occupancy input with confirmed
+  replies. Ordinary main-light on/off retains its existing manual behavior.
+- Add Start native light cycle: after enabling the modes, send a confirmed
+  LC Light On event to the controller. The lamp runs its native configured
+  timing; no HA motion simulation, lightness override or turn-off timer is
+  introduced. This needs a hardware retest on the RS PRO 5100 SC.
+- Add a diagnostic Read sensor values button for bound SIG Sensor Servers.
+  Read each element once without binding models or changing publications.
+  Valid received properties use the existing observed-value discovery;
+  unavailable motion is not inferred from light state or manufactured.
+- Record before/after mode states, action phase, acknowledgements and errors
+  under `runtime.lc_actions`, and raw one-shot Sensor Status replies under
+  `runtime.sensor_reads`. Preserve current transition state when LC reports
+  an on target while present state is still off.
+- Controls follow proxy availability and remove their listeners on unload.
+  Sensor exposure and native timing behavior remain firmware-dependent;
+  no guaranteed real-time motion feed or complete hardware cycle is claimed.
+
 ## 0.11.1
 
 - Address wehape1808's product 7586 / firmware 8.1.29 report (#10): discover

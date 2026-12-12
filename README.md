@@ -436,6 +436,55 @@ Bluetooth Mesh Provisioning and Proxy advertisements can take time to change
 after provisioning or reset. The integration clears a stale GATT service cache
 where supported and retries setup automatically.
 
+### Advertisement visible but connection unavailable
+
+A Mesh Proxy advertisement (`0x1828`) and its RSSI only prove that a scanner
+received the lamp's advertisement. They do not prove that HA currently has
+a resolvable connection path, a free connection slot or a working GATT link.
+In particular, `No backend with an available connection slot that can reach
+address` is raised during HA backend selection, before a GATT connection to
+the lamp can be attempted. It can also mean stale connectable history or a
+missing device path; it does not by itself prove that all slots are full.
+
+From v0.10.1, download the STEINEL entry's diagnostics while it is connecting
+or after a failed attempt. `runtime.connection` contains the current `phase`,
+outer `attempt`/`attempt_limit`, and `last_failure` with its phase, exception
+type, message and time. Important phases are:
+
+| Phase | Meaning |
+| --- | --- |
+| `waiting_proxy_lock` | Waiting for another STEINEL entry's connection attempt |
+| `selecting_device` | Looking up the device in HA's connectable history |
+| `establishing_connection` | HA backend selection and BLE/GATT establishment |
+| `backend_selection` in `last_failure` | HA reported no usable backend/path/slot |
+| `checking_proxy_service` | GATT connected; checking the live Mesh Proxy service |
+| `subscribing` | Enabling Mesh Proxy Data Out notifications |
+| `synchronizing_iv` | Waiting for authenticated Mesh IV state |
+| `initializing_proxy_filter` | Sending the Mesh proxy filter configuration |
+| `connected` | GATT and Mesh proxy initialization completed |
+
+`bluetooth.connection_reachability` supplies HA's own explanation, including
+scanner/path/slot information when available. Compare it with the connectable
+advertisement, `passive_advertisement`, and `device_in_connectable_history`.
+History presence is not proof of a currently usable path. The advertised
+`source` is a scanner's sighting, not confirmation of the chosen GATT backend.
+
+For detailed backend selection, temporarily enable these additional loggers
+under `logger.logs` and capture one STEINEL reload:
+
+```yaml
+habluetooth: debug
+bleak_retry_connector: debug
+bleak.backends.bluezdbus: debug
+```
+
+Close the STEINEL app and other clients, then compare the attempt with the
+lamp nearer the adapter. Include HA/Core/OS and integration versions, the
+integration diagnostics and the Bluetooth integration/adapter diagnostics in
+the issue. For the reported RS5100 (7509 / firmware 4.2.29), the underlying
+connection problem still needs hardware evidence; v0.10.1 improves diagnosis
+and retry handling. A reset or reimport is not required for this update.
+
 For a failed automatic reset, first verify that:
 
 - the STEINEL mobile app is fully closed;

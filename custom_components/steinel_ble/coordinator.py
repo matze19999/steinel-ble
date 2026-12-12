@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from bleak.exc import BleakError
+from bleak_retry_connector import BleakOutOfConnectionSlotsError
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CoreState, HomeAssistant, callback
@@ -197,6 +198,12 @@ class SteinelCoordinator:
         self.reconnect_count = 0
         self.last_connected: datetime | None = None
         self.last_error: str | None = None
+        self.connection_diagnostics: dict[str, Any] = {
+            "phase": "idle",
+            "attempt": 0,
+            "attempt_limit": 0,
+            "last_failure": None,
+        }
         self.loaded_options = dict(entry.options)
         domain_data = hass.data.setdefault(DOMAIN, {})
         self._proxy_lock: asyncio.Lock = domain_data.setdefault(
@@ -856,21 +863,84 @@ class SteinelCoordinator:
         last_error: Exception | None = None
         attempts = int(self._option(CONF_CONNECT_ATTEMPTS, DEFAULT_CONNECT_ATTEMPTS))
         for attempt in range(attempts):
+            self._set_connection_phase(
+                "waiting_retry" if attempt else "waiting_proxy_lock"
+            )
+            self.connection_diagnostics.update(
+                attempt=attempt + 1, attempt_limit=attempts
+            )
             if attempt:
                 await asyncio.sleep(min(5 * attempt, 15))
             try:
+                self._set_connection_phase("waiting_proxy_lock")
                 async with self._proxy_lock:
                     await self._async_connect_proxy_attempt()
                 return
-            except (BleakError, ConnectionError, SteinelConnectionError) as err:
+            except (
+                BleakError,
+                TimeoutError,
+                ConnectionError,
+                SteinelConnectionError,
+            ) as err:
                 last_error = err
+                self._record_connection_failure(err)
                 _LOGGER.debug(
                     "Proxy connection attempt %s failed", attempt + 1, exc_info=True
                 )
+                if isinstance(err, BleakOutOfConnectionSlotsError):
+                    # The connector already retried backend selection. Do not
+                    # multiply its retries while no usable path/slot exists;
+                    # a cached entry can load and retry in the background.
+                    break
         raise SteinelConnectionError(str(last_error or "Mesh Proxy was not discovered"))
+
+    @callback
+    def _set_connection_phase(self, phase: str) -> None:
+        if not hasattr(self, "connection_diagnostics"):
+            self.connection_diagnostics = {
+                "attempt": 0,
+                "attempt_limit": 0,
+                "last_failure": None,
+            }
+        self.connection_diagnostics.update(phase=phase, updated_at=datetime.now(UTC))
+        _LOGGER.debug("Mesh connection %s: phase=%s", self.address, phase)
+
+    @callback
+    def _record_connection_failure(self, err: Exception) -> None:
+        if self.connection_diagnostics.get("phase") == "failed":
+            return
+        phase = self.connection_diagnostics["phase"]
+        if "No backend with an available connection slot" in str(err):
+            phase = "backend_selection"
+        self.connection_diagnostics["last_failure"] = {
+            "phase": phase,
+            "error_type": type(err).__name__,
+            "message": str(err),
+            "at": datetime.now(UTC),
+        }
+        self.last_error = str(err)
+        self._set_connection_phase("failed")
 
     async def _async_connect_proxy_attempt(self) -> None:
         """Perform one connection attempt in the shared proxy slot."""
+        try:
+            await self._async_open_proxy()
+        except BaseException as err:
+            if isinstance(err, Exception):
+                self._record_connection_failure(err)
+            else:
+                self._set_connection_phase("cancelled")
+            if self.transport:
+                try:
+                    await self.transport.disconnect()
+                except Exception:
+                    _LOGGER.debug("Proxy cleanup failed", exc_info=True)
+            self.transport = self.node = None
+            raise
+
+    async def _async_open_proxy(self) -> None:
+        """Select a device, open GATT and initialize the authenticated Mesh bearer."""
+        self._set_connection_phase("selecting_device")
         device = await self._async_ble_device()
         transport = MeshGattTransport(
             device,
@@ -880,15 +950,19 @@ class SteinelCoordinator:
             lambda _type, _payload: asyncio.sleep(0),
             self._transport_disconnected,
         )
+        self.transport, self.node = transport, None
+        self._set_connection_phase("establishing_connection")
         await transport.connect(subscribe=False)
+        self._set_connection_phase("checking_proxy_service")
         if (
             not transport.has_service(MESH_PROXY_SERVICE)
             and await transport.clear_cache()
         ):
             await transport.disconnect()
+            self._set_connection_phase("establishing_connection")
             await transport.connect(subscribe=False)
+            self._set_connection_phase("checking_proxy_service")
         if not transport.has_service(MESH_PROXY_SERVICE):
-            await transport.disconnect()
             raise SteinelConnectionError("Mesh Proxy GATT service is unavailable")
         node = MeshNode(
             transport,
@@ -911,42 +985,41 @@ class SteinelCoordinator:
         node.iv_state_verified = CONF_IV_UPDATE in self.entry.data
         node.iv_sync_pending = bool(self.entry.data.get(CONF_EXISTING_MESH))
         self.transport, self.node = transport, node
-        try:
-            # Attach the handler before subscribing: proxies may send their
-            # first authenticated beacon as soon as notifications are enabled.
-            await transport.subscribe()
-            if self.entry.data.get(CONF_EXISTING_MESH):
-                if await node.synchronize_iv_index():
-                    self._update_entry(
-                        {CONF_IV_INDEX: node.iv_index, CONF_IV_UPDATE: node.iv_update}
-                    )
-                    _LOGGER.info(
-                        "Authenticated Mesh IV Index %s (IV Update=%s) for %s",
-                        node.iv_index,
-                        node.iv_update,
-                        self.address,
-                    )
-                elif node.rx_stats["network_iv_mismatch"]:
-                    raise SteinelConnectionError(
-                        "Received Mesh traffic has an IVI mismatch with the IV Index, "
-                        "and no valid network beacon was received. Check the exported "
-                        "NetKey and current IV Index, and Bluetooth signal strength."
-                    )
-                else:
-                    _LOGGER.debug(
-                        "No authenticated Mesh beacon received for %s; "
-                        "using configured IV Index %s",
-                        self.address,
-                        node.iv_index,
-                    )
-            await node.initialize_proxy_filter()
-        except BaseException:
-            await transport.disconnect()
-            self.transport = self.node = None
-            raise
+        # Attach the handler before subscribing: proxies may send their
+        # first authenticated beacon as soon as notifications are enabled.
+        self._set_connection_phase("subscribing")
+        await transport.subscribe()
+        if self.entry.data.get(CONF_EXISTING_MESH):
+            self._set_connection_phase("synchronizing_iv")
+            if await node.synchronize_iv_index():
+                self._update_entry(
+                    {CONF_IV_INDEX: node.iv_index, CONF_IV_UPDATE: node.iv_update}
+                )
+                _LOGGER.info(
+                    "Authenticated Mesh IV Index %s (IV Update=%s) for %s",
+                    node.iv_index,
+                    node.iv_update,
+                    self.address,
+                )
+            elif node.rx_stats["network_iv_mismatch"]:
+                raise SteinelConnectionError(
+                    "Received Mesh traffic has an IVI mismatch with the IV Index, "
+                    "and no valid network beacon was received. Check the exported "
+                    "NetKey and current IV Index, and Bluetooth signal strength."
+                )
+            else:
+                _LOGGER.debug(
+                    "No authenticated Mesh beacon received for %s; "
+                    "using configured IV Index %s",
+                    self.address,
+                    node.iv_index,
+                )
+        self._set_connection_phase("initializing_proxy_filter")
+        await node.initialize_proxy_filter()
         self._connection_failed = False
         self.last_connected = datetime.now(UTC)
         self.last_error = None
+        self._set_connection_phase("connected")
 
     async def _async_configure(self) -> None:
         assert self.node is not None

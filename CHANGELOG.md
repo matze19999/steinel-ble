@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.1
+
+- Expose live connection diagnostics while initial setup is still running
+  (#9): phase, outer attempt/limit and the last failure's phase, exception
+  type, message and timestamp. Distinguish missing devices, backend selection,
+  GATT establishment, Proxy service discovery, notification subscription,
+  Mesh IV synchronization and proxy-filter initialization.
+- Include passive/connectable advertisement snapshots, connectable-history
+  presence and Home Assistant's connection-reachability explanation even
+  before a runtime coordinator exists. Advertisement reception alone does
+  not prove a usable GATT path or an available connection slot.
+- Avoid multiplying the connector's exhausted-slot retries by the outer
+  integration retry count; cached entries load offline and retry in the
+  background. Other transient connection errors still retry normally.
+- Clean up failed/cancelled connection attempts and failed setup, including
+  failures before Proxy subscription. Preserve the original connection error
+  if disconnect cleanup also fails.
+- This improves diagnosis and retry handling; RS5100 product 7509 / firmware
+  4.2.29 still needs hardware feedback. No changes to Mesh keys or bindings.
+
 ## 0.10.0
 
 - Integrate molbrich-home's contribution from #8: native Mesh group control,

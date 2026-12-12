@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.11.0
+
+- Fix separate LC-controller light feedback (#9): poll Light LC OnOff only
+  for LC-only elements and ignore their Generic OnOff control-point status
+  when updating the LC light entity. Differing replies no longer alternate
+  the same HA state within a poll cycle. Physical main-light feedback remains
+  independent; LC machine state need not equal the lamp's actual brightness.
+- Add an opt-in direct Light Lightness publication for imported nodes. Read
+  the primary bound 0x1300 model first; configure only an unassigned target,
+  using this entry's reserved HA sender and selected AppKey index, period 0.
+  Preserve every existing target, including manually configured HA targets.
+- Save the original/expected publication before sending a Set. When the
+  option is disabled, clear only the publication created by this entry whose
+  full configuration is unchanged. Preserve external edits and retry failed
+  or uncertain changes after reconnection; validate complete acknowledgements.
+- Retain the selected AppKey index for new imports. Older entries require
+  the original index explicitly for this option; never assume index 0.
+- Add raw Generic/LC/Lightness status debug logging for hardware comparisons.
+  Polling and manual refresh remain available. Direct publication is off by
+  default; no new model bindings, subscriptions, resets or key changes.
+
 ## 0.10.2
 
 - Refresh physical light states on existing healthy connections every 30

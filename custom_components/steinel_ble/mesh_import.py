@@ -8,6 +8,7 @@ from typing import Any
 
 from .const import (
     CONF_APP_KEY,
+    CONF_APP_KEY_INDEX,
     CONF_DEVICE_KEY,
     CONF_ELEMENT_COUNT,
     CONF_ELEMENTS,
@@ -177,6 +178,7 @@ def import_mesh_node(
         CONF_EXISTING_MESH: True,
         CONF_NET_KEY: _key(net["key"]),
         CONF_APP_KEY: _key(app["key"]),
+        CONF_APP_KEY_INDEX: app_index,
         CONF_DEVICE_KEY: _key(node["deviceKey"]),
         CONF_UNICAST_ADDRESS: mesh_address(primary),
         CONF_SOURCE_ADDRESS: source,

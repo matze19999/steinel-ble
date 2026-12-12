@@ -22,9 +22,11 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_ADVERTISEMENT_TIMEOUT,
+    CONF_APP_KEY_INDEX,
     CONF_BRIGHTNESS_DELAY,
     CONF_COMMAND_TIMEOUT,
     CONF_CONNECT_ATTEMPTS,
+    CONF_DIRECT_LIGHT_PUBLICATION,
     CONF_DISCONNECT_WHEN_IDLE,
     CONF_ELEMENTS,
     CONF_EXISTING_MESH,
@@ -35,6 +37,7 @@ from .const import (
     CONF_NET_KEY,
     CONF_PRODUCT_ID,
     CONF_PROVISION_ATTEMPTS,
+    CONF_PUBLICATION_APP_KEY_INDEX,
     CONF_REMOTE_NODE,
     CONF_RESTORE_BRIGHTNESS,
     CONF_SENSOR_INTERVAL,
@@ -356,6 +359,25 @@ class SteinelOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
+        if user_input is not None and user_input.get(CONF_DIRECT_LIGHT_PUBLICATION):
+            value = user_input.get(
+                CONF_PUBLICATION_APP_KEY_INDEX,
+                self.config_entry.data.get(CONF_APP_KEY_INDEX),
+            )
+            known = self.config_entry.data.get(CONF_APP_KEY_INDEX)
+            if not self.config_entry.data.get(CONF_EXISTING_MESH):
+                errors[CONF_DIRECT_LIGHT_PUBLICATION] = "imported_mesh_required"
+            elif (
+                type(value) not in (int, float)
+                or not 0 <= value <= 0xFFF
+                or int(value) != value
+                or (known is not None and int(value) != known)
+            ):
+                errors[CONF_PUBLICATION_APP_KEY_INDEX] = (
+                    "invalid_publication_app_key_index"
+                )
+            else:
+                user_input[CONF_PUBLICATION_APP_KEY_INDEX] = int(value)
         if user_input is not None and CONF_GROUP_ADDRESS in user_input:
             try:
                 group = parse_group_address(user_input[CONF_GROUP_ADDRESS])
@@ -442,6 +464,27 @@ class SteinelOptionsFlow(OptionsFlow):
                             CONF_LIGHT_POLL_INTERVAL, DEFAULT_LIGHT_POLL_INTERVAL
                         ),
                     ): number(0, 3600, 5),
+                    **(
+                        {
+                            vol.Required(
+                                CONF_DIRECT_LIGHT_PUBLICATION,
+                                default=options.get(
+                                    CONF_DIRECT_LIGHT_PUBLICATION, False
+                                ),
+                            ): BooleanSelector(),
+                            vol.Optional(
+                                CONF_PUBLICATION_APP_KEY_INDEX,
+                                description={
+                                    "suggested_value": options.get(
+                                        CONF_PUBLICATION_APP_KEY_INDEX,
+                                        self.config_entry.data.get(CONF_APP_KEY_INDEX),
+                                    )
+                                },
+                            ): number(0, 4095),
+                        }
+                        if self.config_entry.data.get(CONF_EXISTING_MESH)
+                        else {}
+                    ),
                     vol.Required(
                         CONF_RESTORE_BRIGHTNESS,
                         default=options.get(

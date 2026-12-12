@@ -126,7 +126,7 @@ def _entry_data():
 def _coordinator(integration):
     cls = integration.coordinator.SteinelCoordinator
     coordinator = object.__new__(cls)
-    coordinator.entry = types.SimpleNamespace(data=_entry_data())
+    coordinator.entry = types.SimpleNamespace(data=_entry_data(), options={})
     coordinator.address = coordinator.entry.data["address"]
     coordinator.transport = None
     coordinator.node = types.SimpleNamespace(configure=AsyncMock())
@@ -443,6 +443,7 @@ def test_full_import_flow_creates_entry_and_discards_export(imported_flow):
     assert result["title"] == "Test lamp"
     assert result["data"]["address"] == "AA:BB:CC:DD:EE:FF"
     assert result["data"]["source_address"] == 0x7FFE
+    assert result["data"]["app_key_index"] == 9
     assert result["data"]["unicast_address"] == 10
     assert result["data"]["existing_mesh"]
     assert "mesh_json" not in result["data"]

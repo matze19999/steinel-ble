@@ -73,6 +73,8 @@
           "provision_attempts": "Provisioning Invite attempts",
           "sensor_interval": "Sensor polling interval (seconds)",
           "light_poll_interval": "Light state polling interval (seconds; 0 disables)",
+          "direct_light_publication": "Send direct light updates to HA only if the Mesh publication target is empty (changes the lamp configuration)",
+          "publication_app_key_index": "AppKey index selected during import (required for direct updates)",
           "restore_brightness": "Restore remembered brightness after turning on",
           "brightness_delay": "Brightness restore delay (seconds)",
           "disconnect_when_idle": "Release the BLE connection when idle",
@@ -86,6 +88,8 @@
     },
     "error": {
       "invalid_group_address": "Not a group address. Use C000 to FEFF.",
+      "imported_mesh_required": "Direct light publication is only available for imported Mesh entries.",
+      "invalid_publication_app_key_index": "Enter the AppKey index (0–4095) selected during the original import. It must match the saved index, if known.",
       "invalid_remote_node": "Discover the connected L 830 SC first. Use a primary address in 0001–7FFF whose complete element range does not overlap a configured lamp or HA sender."
     }
   },

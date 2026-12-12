@@ -64,6 +64,41 @@ def test_imported_light_tracks_dimming_and_off_without_sensors(lamp):
     assert coordinator.light_state_reads["000b"]["reason"] == "poll"
 
 
+def test_lc_poll_does_not_mix_generic_control_and_lc_state(lamp):
+    coordinator, _, _ = lamp
+    coordinator.elements[1].sig_models.add(0x1000)
+    seen = []
+    coordinator.async_add_listener(lambda: seen.append(coordinator.is_on[11]))
+    reply = coordinator.node.request.side_effect
+
+    async def different_states(address, opcode, *args, **kwargs):
+        if address == 11 and opcode == 0x8201:
+            coordinator._access_received(11, 0x8204, b"\x00")
+            return 11, b"\x00"
+        return await reply(address, opcode, *args, **kwargs)
+
+    coordinator.node.request.side_effect = different_states
+    asyncio.run(coordinator._async_poll_light_states())
+    assert False not in seen
+    assert not any(
+        c.args[:2] == (11, 0x8201) for c in coordinator.node.request.await_args_list
+    )
+    assert any(
+        c.args[:2] == (11, 0x8299) for c in coordinator.node.request.await_args_list
+    )
+
+
+def test_unsolicited_generic_status_cannot_overwrite_lc_state(lamp):
+    coordinator, _, _ = lamp
+    coordinator.elements[1].sig_models.add(0x1000)
+    coordinator._access_received(11, 0x8204, b"\x00")
+    assert coordinator.is_on[11] is True
+    coordinator._access_received(11, 0x829C, b"\x00")
+    assert coordinator.is_on[11] is False
+    coordinator._access_received(10, 0x8204, b"\x00")
+    assert coordinator.is_on[10] is False
+
+
 @pytest.mark.parametrize(
     "condition",
     [

@@ -28,6 +28,10 @@ CONF_ADVERTISEMENT_TIMEOUT = "advertisement_timeout"
 CONF_GROUP_ADDRESS = "group_address"
 CONF_REMOTE_NODE = "remote_node"
 CONF_LIGHT_STATES = "light_states"
+CONF_DIRECT_LIGHT_PUBLICATION = "direct_light_publication"
+CONF_PUBLICATION_APP_KEY_INDEX = "publication_app_key_index"
+CONF_MANAGED_LIGHT_PUBLICATION = "managed_light_publication"
+CONF_APP_KEY_INDEX = "app_key_index"
 
 DEFAULT_CONNECT_ATTEMPTS = 6
 DEFAULT_COMMAND_TIMEOUT = 15

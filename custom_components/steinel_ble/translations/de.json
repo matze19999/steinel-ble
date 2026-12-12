@@ -73,6 +73,8 @@
           "provision_attempts": "Versuche für Provisioning Invite",
           "sensor_interval": "Sensor-Abfrageintervall (Sekunden)",
           "light_poll_interval": "Lichtzustand-Abfrageintervall (Sekunden; 0 deaktiviert)",
+          "direct_light_publication": "Direkte Lichtmeldungen an HA nur bei leerem Mesh-Publikationsziel (ändert die Lampenkonfiguration)",
+          "publication_app_key_index": "Beim Import gewählter AppKey-Index (für direkte Meldungen erforderlich)",
           "restore_brightness": "Gespeicherte Helligkeit nach Einschalten wiederherstellen",
           "brightness_delay": "Verzögerung der Helligkeitswiederherstellung (Sekunden)",
           "disconnect_when_idle": "BLE-Verbindung bei Inaktivität freigeben",
@@ -86,6 +88,8 @@
     },
     "error": {
       "invalid_group_address": "Keine Gruppenadresse. Erlaubt sind C000 bis FEFF.",
+      "imported_mesh_required": "Direkte Lichtpublikationen sind nur für importierte Mesh-Einträge verfügbar.",
+      "invalid_publication_app_key_index": "Den beim ursprünglichen Import gewählten AppKey-Index (0–4095) angeben. Falls gespeichert, muss der Index damit übereinstimmen.",
       "invalid_remote_node": "Zuerst die verbundene L 830 SC erkennen lassen. Eine primäre Adresse in 0001–7FFF verwenden, deren gesamter Elementbereich keine konfigurierte Leuchte oder HA-Senderadresse überlappt."
     }
   },

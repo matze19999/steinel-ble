@@ -27,11 +27,13 @@ from .const import (
     CONF_ADDRESS,
     CONF_ADVERTISEMENT_TIMEOUT,
     CONF_APP_KEY,
+    CONF_APP_KEY_INDEX,
     CONF_BOOTLOADER,
     CONF_BRIGHTNESS_DELAY,
     CONF_COMMAND_TIMEOUT,
     CONF_CONNECT_ATTEMPTS,
     CONF_DEVICE_KEY,
+    CONF_DIRECT_LIGHT_PUBLICATION,
     CONF_DISCONNECT_WHEN_IDLE,
     CONF_ELEMENT_COUNT,
     CONF_ELEMENTS,
@@ -45,11 +47,13 @@ from .const import (
     CONF_IV_UPDATE,
     CONF_LIGHT_POLL_INTERVAL,
     CONF_LIGHT_STATES,
+    CONF_MANAGED_LIGHT_PUBLICATION,
     CONF_MODEL_SCHEMA_VERSION,
     CONF_NET_KEY,
     CONF_NODE_STATE,
     CONF_PRODUCT_ID,
     CONF_PROVISION_ATTEMPTS,
+    CONF_PUBLICATION_APP_KEY_INDEX,
     CONF_REMOTE_NODE,
     CONF_RESTORE_BRIGHTNESS,
     CONF_SENSOR_INTERVAL,
@@ -509,6 +513,7 @@ class SteinelCoordinator:
         if self.entry.data.get(CONF_SENSOR_SCHEMA_VERSION, 0) < SENSOR_SCHEMA_VERSION:
             await self._async_detect_sensor_properties()
         await self._async_setup_l810_sensors()
+        await self._async_setup_imported_light_publication()
         await self._async_refresh_light_states()
         self.available = True
         self.last_connected = datetime.now(UTC)
@@ -666,6 +671,7 @@ class SteinelCoordinator:
                         )
                         return
                     await self._async_setup_l270_publications()
+                    await self._async_setup_imported_light_publication()
                     self.available = True
                     self.last_connected = datetime.now(UTC)
                     self.last_error = None
@@ -1051,6 +1057,20 @@ class SteinelCoordinator:
         async with self._light_request_lock:
             return await node.request(*args, **kwargs)
 
+    def _is_lc_only_light(self, address: int) -> bool:
+        """Use LC status for a separate controller, not its Generic control point."""
+        return any(
+            element.address == address
+            and MODEL_LIGHT_LC_SERVER in element.sig_models
+            and not element.sig_models
+            & {
+                MODEL_LIGHT_LIGHTNESS_SERVER,
+                MODEL_LIGHT_CTL_SERVER,
+                MODEL_LIGHT_HSL_SERVER,
+            }
+            for element in self.all_elements
+        )
+
     async def async_refresh_light_states(self, address: int) -> None:
         """Read one light on demand, reconnecting only for this explicit request."""
         try:
@@ -1094,7 +1114,10 @@ class SteinelCoordinator:
             record = self.light_state_reads.setdefault(f"{element.address:04x}", {})
             record.update(last_attempt=datetime.now(UTC), reason=reason, errors={})
             queries = []
-            if MODEL_GENERIC_ONOFF_SERVER in element.sig_models:
+            if (
+                MODEL_GENERIC_ONOFF_SERVER in element.sig_models
+                and not self._is_lc_only_light(element.address)
+            ):
                 queries.append((OP_GENERIC_ONOFF_GET, OP_GENERIC_ONOFF_STATUS))
             if MODEL_LIGHT_LIGHTNESS_SERVER in element.sig_models:
                 queries.append((OP_LIGHT_LIGHTNESS_GET, OP_LIGHT_LIGHTNESS_STATUS))
@@ -1329,6 +1352,140 @@ class SteinelCoordinator:
                     self.entry.data.get(CONF_SOURCE_ADDRESS, 0x0001),
                     0,
                 )
+
+    async def _async_setup_imported_light_publication(self) -> None:
+        """Opt in to an empty primary Lightness publication, preserving other owners."""
+        if not self.entry.data.get(CONF_EXISTING_MESH) or self.node is None:
+            return
+        enabled = self._option(CONF_DIRECT_LIGHT_PUBLICATION, False)
+        managed = self.entry.data.get(CONF_MANAGED_LIGHT_PUBLICATION)
+        if not enabled and not managed:
+            return
+        primary = self.primary_address
+        model = MODEL_LIGHT_LIGHTNESS_SERVER
+        if not any(
+            e.address == primary and model in e.sig_models for e in self.elements
+        ):
+            return
+        element, model_id = primary.to_bytes(2, "little"), model.to_bytes(2, "little")
+        record: dict[str, Any] = {
+            "enabled": enabled,
+            "verified": False,
+            "updated": False,
+        }
+        self.model_publications[f"{primary:04x}_{model:04x}"] = record
+        node = self.node
+
+        def matches(data):
+            return len(data) == 12 and data[1:3] == element and data[-2:] == model_id
+
+        async def write(payload, *, clearing=False):
+            def acknowledged(data):
+                return matches(data) and (
+                    data[0] != 0
+                    or data[1:] == payload
+                    or (clearing and data[3:5] == b"\x00\x00")
+                )
+
+            src, status = await node.request(
+                primary,
+                OP_CONFIG_MODEL_PUBLICATION_SET,
+                payload,
+                OP_CONFIG_MODEL_PUBLICATION_STATUS,
+                device_key=True,
+                timeout=5,
+                response_matcher=acknowledged,
+            )
+            if src != primary or not acknowledged(status) or status[0] != 0:
+                raise ValueError("Direct publication change was not acknowledged")
+
+        try:
+            async with self._publication_lock:
+                src, status = await node.request(
+                    primary,
+                    OP_CONFIG_MODEL_PUBLICATION_GET,
+                    element + model_id,
+                    OP_CONFIG_MODEL_PUBLICATION_STATUS,
+                    device_key=True,
+                    timeout=5,
+                    response_matcher=matches,
+                )
+                if src != primary or not matches(status) or status[0] != 0:
+                    raise ValueError("Invalid direct publication Get response")
+                current = status[1:]
+                managed = self.entry.data.get(CONF_MANAGED_LIGHT_PUBLICATION)
+                target = int.from_bytes(status[3:5], "little")
+                record.update(
+                    target=target,
+                    app_key_index=int.from_bytes(status[5:7], "little") & 0xFFF,
+                    period=status[8],
+                )
+                owned = bool(managed and managed.get("expected") == current.hex())
+                if not enabled:
+                    if owned:
+                        # The previous target was unassigned. Other publication
+                        # fields are ignored by Mesh when clearing the target.
+                        await write(element + bytes(7) + model_id, clearing=True)
+                        record.update(
+                            target=0, updated=True, action="restored_unassigned"
+                        )
+                    else:
+                        record["action"] = "preserved_external_change"
+                    self._remove_entry_keys(CONF_MANAGED_LIGHT_PUBLICATION)
+                elif target:
+                    record["action"] = (
+                        "already_managed" if owned else "preserved_existing"
+                    )
+                    if managed and not owned:
+                        self._remove_entry_keys(CONF_MANAGED_LIGHT_PUBLICATION)
+                else:
+                    index = self._option(
+                        CONF_PUBLICATION_APP_KEY_INDEX,
+                        self.entry.data.get(CONF_APP_KEY_INDEX),
+                    )
+                    if type(index) is not int or not 0 <= index <= 0xFFF:
+                        raise ValueError(
+                            "Specify the AppKey index selected during import"
+                        )
+                    known = self.entry.data.get(CONF_APP_KEY_INDEX)
+                    if known is not None and index != known:
+                        raise ValueError(
+                            "Publication AppKey index differs from the imported AppKey"
+                        )
+                    source = self.entry.data.get(CONF_SOURCE_ADDRESS)
+                    if type(source) is not int or not 1 <= source <= 0x7FFF:
+                        raise ValueError(
+                            "Imported HA sender address is missing or invalid"
+                        )
+                    desired = (
+                        element
+                        + source.to_bytes(2, "little")
+                        + index.to_bytes(2, "little")
+                        + b"\xff\x00\x00"
+                        + model_id
+                    )
+                    # Save ownership before sending: a lost ACK must not prevent
+                    # a later safe restoration when the option is disabled.
+                    self._update_entry(
+                        {
+                            CONF_MANAGED_LIGHT_PUBLICATION: {
+                                "original": current.hex(),
+                                "expected": desired.hex(),
+                            }
+                        }
+                    )
+                    await write(desired)
+                    record.update(
+                        target=source,
+                        app_key_index=index,
+                        period=0,
+                        updated=True,
+                        action="configured_empty",
+                    )
+                record["verified"] = True
+        except (TimeoutError, BleakError, ConnectionError, ValueError) as err:
+            record["error"] = str(err) or type(err).__name__
+            _LOGGER.warning("Direct light publication failed: %s", record["error"])
 
     async def _async_ensure_l270_publication(
         self, address: int, model: int, target: int, period: int
@@ -2271,6 +2428,17 @@ class SteinelCoordinator:
 
     @callback
     def _access_received(self, src: int, opcode: int, parameters: bytes) -> None:
+        if opcode in (
+            OP_GENERIC_ONOFF_STATUS,
+            OP_LIGHT_LC_ONOFF_STATUS,
+            OP_LIGHT_LIGHTNESS_STATUS,
+        ):
+            _LOGGER.debug(
+                "Light status: element=0x%04X opcode=0x%04X payload=%s",
+                src,
+                opcode,
+                parameters.hex(),
+            )
         if opcode == OP_LIGHT_LC_PROPERTY_STATUS and len(parameters) >= 2:
             property_id = int.from_bytes(parameters[:2], "little")
             self.lc_properties[(src, property_id)] = parameters[2:]
@@ -2303,7 +2471,8 @@ class SteinelCoordinator:
             self.on_power_up = getattr(self, "on_power_up", {})
             self.on_power_up[src] = parameters[0]
         if opcode in (OP_GENERIC_ONOFF_STATUS, OP_LIGHT_LC_ONOFF_STATUS) and parameters:
-            self.is_on[src] = bool(parameters[0])
+            if opcode != OP_GENERIC_ONOFF_STATUS or not self._is_lc_only_light(src):
+                self.is_on[src] = bool(parameters[0])
         elif opcode == OP_LIGHT_LIGHTNESS_STATUS and len(parameters) >= 2:
             level = int.from_bytes(parameters[:2], "little")
             self.brightness[src] = round(level * 255 / 65535)

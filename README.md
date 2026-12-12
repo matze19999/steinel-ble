@@ -175,7 +175,7 @@ rescans restore these imported bindings and repeat read-only sensor detection.
 Control commands and explicit edits of configuration entities still change
 the corresponding live device states and settings.
 
-Only the chosen node's credentials and model composition are stored; the full
+Only the chosen node's credentials, selected AppKey index and model composition are stored; the full
 export is not retained. Keys are redacted from diagnostics. Keep exports
 private and do not add them to this repository. Finish any ongoing Mesh Key
 Refresh before importing. On connection, the integration waits up to ten seconds
@@ -289,7 +289,7 @@ and corrects differences after validating the complete acknowledgement. It
 does not depend on stored one-time flags. `model_publications` in device
 diagnostics records the target, period, verification result and any error.
 
-Imported lamps retain their app-configured bindings and publications. Their
+Imported lamps retain their app-configured bindings and, by default, publications. Their
 lux sensor is read only when the imported AppKey is already bound to its SIG
 Sensor Server. Existing entries can be updated without a reset or reimport.
 
@@ -371,6 +371,51 @@ Device diagnostics include `runtime.light_state_reads`, keyed by element
 address, with the last attempt/success, reason (`startup`, `poll`, `manual`)
 and errors per Get opcode. Debug logs identify successful reads and missing
 replies, which helps compare a complete motion/dimming/off cycle with HA.
+
+### Optional direct status publication for imported lamps
+
+From v0.11.0, *Configure* offers **Send direct light updates to HA only if the
+Mesh publication target is empty** for imported entries. It is off by default
+and deliberately changes one lamp configuration setting when enabled.
+
+The integration reads the primary element's already-bound Light Lightness
+Server (`0x1300`). Only if its publication target is unassigned does it set
+the target to this entry's reserved HA sender, using the AppKey index chosen
+during import, default TTL, publication period 0 and no retransmissions.
+Period 0 disables periodic publications; change-triggered reports can still
+arrive while HA's proxy connection is active, as tested by the RS5100
+contributor. This does not add model bindings or subscriptions and does not
+configure remote nodes or the separate LC controller's publications.
+
+New imports remember their selected AppKey index. For older entries, enter
+the index originally selected from the app export in the additional field
+(0–4095). It is not necessarily 0, and is distinct from the reserved HA
+sender address. No reset or reimport is needed. If the index is known from
+the import, a different value is rejected.
+
+Existing nonzero targets are preserved exactly, even if they already point
+to HA. An existing manual publication is not adopted as managed by this
+option. Before writing an empty target, HA saves the original and expected
+configuration. On disabling, it restores the unassigned target at the next
+successful connection only if the current full configuration still matches
+what this entry set. If another client changed it, that configuration is
+preserved. A failed or lost acknowledgement is recorded and checked again
+after reconnection. These records contain no Mesh key material.
+
+Check `runtime.model_publications` in diagnostics for the read/confirmation
+result and action: `configured_empty`, `already_managed`, `preserved_existing`,
+`restored_unassigned` or `preserved_external_change`. Configuration failures
+leave light polling available. The final opt-in and restoration code still
+needs a hardware retest.
+
+The separate LC entity represents controller state, not measured physical
+brightness. In standby/basic-light situations it can differ from the main
+light. Its LC OnOff status now has authority over a different Generic OnOff
+control-point reply from the same LC-only element. For an LC poll-cycle
+comparison, keep light polling enabled and capture the `Light status` debug
+lines, including source element, opcode and payload. To isolate the primary
+lamp's existing direct publication from background polling, temporarily set
+the light polling interval to 0.
 
 ### Connection options
 

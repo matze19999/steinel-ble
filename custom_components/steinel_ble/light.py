@@ -68,6 +68,7 @@ class SteinelMeshLight(LightEntity):
 
     _attr_has_entity_name = True
     _attr_translation_key = "light"
+    _attr_should_poll = False
 
     def __init__(
         self, coordinator: SteinelCoordinator, element: ElementComposition
@@ -122,6 +123,10 @@ class SteinelMeshLight(LightEntity):
     def hs_color(self) -> tuple[float, float] | None:
         """Return the last acknowledged HSL hue and saturation."""
         return self.coordinator.hs_color.get(self.element.address)
+
+    async def async_update(self) -> None:
+        """Support homeassistant.update_entity without reloading the entry."""
+        await self.coordinator.async_refresh_light_states(self.element.address)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on this element and optionally set brightness."""
@@ -183,6 +188,7 @@ class SteinelGroupLight(LightEntity, RestoreEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "group_light"
     _attr_assumed_state = True
+    _attr_should_poll = False
     _attr_color_mode = ColorMode.BRIGHTNESS
     _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
 

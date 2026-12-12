@@ -43,6 +43,7 @@ from .const import (
     CONF_IMPORTED_ELEMENTS,
     CONF_IV_INDEX,
     CONF_IV_UPDATE,
+    CONF_LIGHT_POLL_INTERVAL,
     CONF_LIGHT_STATES,
     CONF_MODEL_SCHEMA_VERSION,
     CONF_NET_KEY,
@@ -64,6 +65,7 @@ from .const import (
     DEFAULT_CONNECT_ATTEMPTS,
     DEFAULT_DISCONNECT_WHEN_IDLE,
     DEFAULT_IDLE_DISCONNECT_DELAY,
+    DEFAULT_LIGHT_POLL_INTERVAL,
     DEFAULT_PROVISION_ATTEMPTS,
     DEFAULT_RESTORE_BRIGHTNESS,
     DEFAULT_SENSOR_INTERVAL,
@@ -167,6 +169,8 @@ class SteinelCoordinator:
         self.operating_profiles: dict[int, int] = {}
         self.on_power_up: dict[int, int] = {}
         self._lc_lock = asyncio.Lock()
+        self._light_request_lock = asyncio.Lock()
+        self.light_state_reads: dict[str, dict[str, Any]] = {}
         self._listeners: list[Callable[[], None]] = []
         self._sensor_request_lock = asyncio.Lock()
         self._publication_lock = asyncio.Lock()
@@ -183,6 +187,7 @@ class SteinelCoordinator:
         self._reconnect_task: asyncio.Task[None] | None = None
         self._idle_task: asyncio.Task[None] | None = None
         self._sensor_task: asyncio.Task[None] | None = None
+        self._light_poll_task: asyncio.Task[None] | None = None
         self._state_task: asyncio.Task[None] | None = None
         self._advertisement_task: asyncio.Task[None] | None = None
         self._cancel_advertisement: Callable[[], None] | None = None
@@ -508,6 +513,7 @@ class SteinelCoordinator:
         self.available = True
         self.last_connected = datetime.now(UTC)
         self._start_sensor_polling()
+        self._start_light_polling()
         self._arm_idle_disconnect()
 
     async def async_shutdown(self) -> None:
@@ -524,6 +530,7 @@ class SteinelCoordinator:
             self._idle_task = None
         for task_name in (
             "_sensor_task",
+            "_light_poll_task",
             "_motion_task",
             "_state_task",
             "_advertisement_task",
@@ -1039,12 +1046,37 @@ class SteinelCoordinator:
             }
         )
 
-    async def _async_refresh_light_states(self) -> None:
-        """Best-effort initial state queries for every exposed light element."""
+    async def _async_light_request(self, node: MeshNode, *args, **kwargs):
+        """Serialize reads and writes that can receive the same light status."""
+        async with self._light_request_lock:
+            return await node.request(*args, **kwargs)
+
+    async def async_refresh_light_states(self, address: int) -> None:
+        """Read one light on demand, reconnecting only for this explicit request."""
+        try:
+            await self.async_ensure_connected()
+            await self._async_refresh_light_states(
+                address, reason="manual", strict=True
+            )
+        finally:
+            self._arm_idle_disconnect()
+
+    async def _async_refresh_light_states(
+        self,
+        address: int | None = None,
+        *,
+        reason: str = "startup",
+        strict: bool = False,
+    ) -> None:
+        """Read supported light states without changing Mesh configuration."""
         if self.node is None:
             return
+        node = self.node
+        errors: list[str] = []
         primaries = set(self.node_primaries)
         for element in self.all_elements:
+            if address is not None and element.address != address:
+                continue
             is_light = (
                 element.address in primaries
                 and MODEL_GENERIC_ONOFF_SERVER in element.sig_models
@@ -1059,6 +1091,8 @@ class SteinelCoordinator:
             )
             if not is_light:
                 continue
+            record = self.light_state_reads.setdefault(f"{element.address:04x}", {})
+            record.update(last_attempt=datetime.now(UTC), reason=reason, errors={})
             queries = []
             if MODEL_GENERIC_ONOFF_SERVER in element.sig_models:
                 queries.append((OP_GENERIC_ONOFF_GET, OP_GENERIC_ONOFF_STATUS))
@@ -1071,17 +1105,100 @@ class SteinelCoordinator:
             if MODEL_LIGHT_LC_SERVER in element.sig_models:
                 queries.append((OP_LIGHT_LC_ONOFF_GET, OP_LIGHT_LC_ONOFF_STATUS))
             for opcode, response in queries:
-                try:
-                    await self.node.request(
-                        element.address, opcode, b"", response, timeout=5
+                if reason == "poll" and (
+                    self._light_commands
+                    or self.node is not node
+                    or self._shutting_down
+                    or self._connection_failed
+                ):
+                    return
+                lengths = {
+                    OP_GENERIC_ONOFF_STATUS: (1, 3),
+                    OP_LIGHT_LC_ONOFF_STATUS: (1, 3),
+                    OP_LIGHT_LIGHTNESS_STATUS: (2, 5),
+                    OP_LIGHT_CTL_STATUS: (4, 9),
+                    OP_LIGHT_HSL_STATUS: (6, 7),
+                }[response]
+
+                def matches(data, lengths=lengths, response=response):
+                    return len(data) in lengths and (
+                        response
+                        not in (OP_GENERIC_ONOFF_STATUS, OP_LIGHT_LC_ONOFF_STATUS)
+                        or data[0] in (0, 1)
                     )
-                except Exception:
+
+                try:
+                    await self._async_light_request(
+                        node,
+                        element.address,
+                        opcode,
+                        b"",
+                        response,
+                        timeout=5,
+                        response_matcher=matches,
+                    )
+                    record["last_success"] = datetime.now(UTC)
                     _LOGGER.debug(
-                        "Initial state query 0x%04X failed for element 0x%04X",
+                        "Light state read: element=0x%04X opcode=0x%04X reason=%s",
+                        element.address,
+                        opcode,
+                        reason,
+                    )
+                except Exception as err:
+                    record["errors"][f"{opcode:04x}"] = str(err) or type(err).__name__
+                    errors.append(
+                        f"0x{element.address:04X}/0x{opcode:04X}: "
+                        f"{err or type(err).__name__}"
+                    )
+                    _LOGGER.debug(
+                        "Light state query 0x%04X failed for element 0x%04X",
                         opcode,
                         element.address,
                         exc_info=True,
                     )
+        if strict and errors:
+            raise HomeAssistantError(
+                "Light state refresh incomplete: " + "; ".join(errors)
+            )
+
+    def _start_light_polling(self) -> None:
+        """Poll lights independently of sensor discovery, once per config entry."""
+        interval = float(
+            self._option(CONF_LIGHT_POLL_INTERVAL, DEFAULT_LIGHT_POLL_INTERVAL)
+        )
+        if interval > 0 and (
+            self._light_poll_task is None or self._light_poll_task.done()
+        ):
+            self._light_poll_task = self.entry.async_create_background_task(
+                self.hass,
+                self._async_light_poll_loop(),
+                f"steinel_ble light polling {self.address}",
+            )
+
+    async def _async_light_poll_loop(self) -> None:
+        while not self._shutting_down:
+            await asyncio.sleep(
+                float(
+                    self._option(CONF_LIGHT_POLL_INTERVAL, DEFAULT_LIGHT_POLL_INTERVAL)
+                )
+            )
+            await self._async_poll_light_states()
+
+    async def _async_poll_light_states(self) -> None:
+        """Use an existing healthy connection; leave reconnects to its monitor."""
+        if (
+            self._shutting_down
+            or self._setup_pending
+            or self._light_commands
+            or self._connection_failed
+            or not self.available
+            or self.node is None
+            or not self.transport
+            or not self.transport.client
+            or not self.transport.client.is_connected
+        ):
+            return
+        await self._async_refresh_light_states(reason="poll")
 
     async def _async_setup_l810_sensors(self) -> None:
         """Discover the separate L 810 SC and L 270 SC sensor elements."""
@@ -1451,7 +1568,8 @@ class SteinelCoordinator:
             remembered_brightness = self.brightness.get(address)
             if brightness is not None:
                 level = round(brightness * 65535 / 255)
-                await node.request(
+                await self._async_light_request(
+                    node,
                     address,
                     OP_LIGHT_LIGHTNESS_SET,
                     level.to_bytes(2, "little") + bytes((node.next_tid(),)),
@@ -1466,8 +1584,8 @@ class SteinelCoordinator:
                 response = (
                     OP_LIGHT_LC_ONOFF_STATUS if use_lc else OP_GENERIC_ONOFF_STATUS
                 )
-                await node.request(
-                    address, opcode, bytes((int(on), node.next_tid())), response
+                await self._async_light_request(
+                    node, address, opcode, bytes((int(on), node.next_tid())), response
                 )
             if (
                 brightness is None
@@ -1487,7 +1605,8 @@ class SteinelCoordinator:
                     float(self._option(CONF_BRIGHTNESS_DELAY, DEFAULT_BRIGHTNESS_DELAY))
                 )
                 level = round(remembered_brightness * 65535 / 255)
-                await node.request(
+                await self._async_light_request(
+                    node,
                     address,
                     OP_LIGHT_LIGHTNESS_SET,
                     level.to_bytes(2, "little") + bytes((node.next_tid(),)),
@@ -1568,7 +1687,8 @@ class SteinelCoordinator:
                 + b"\x00\x00"
                 + bytes((node.next_tid(),))
             )
-            await node.request(
+            await self._async_light_request(
+                node,
                 address,
                 OP_LIGHT_CTL_SET,
                 parameters,
@@ -1602,7 +1722,8 @@ class SteinelCoordinator:
                 + saturation_raw.to_bytes(2, "little")
                 + bytes((node.next_tid(),))
             )
-            await node.request(
+            await self._async_light_request(
+                node,
                 address,
                 OP_LIGHT_HSL_SET,
                 parameters,

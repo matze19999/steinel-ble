@@ -72,6 +72,7 @@
           "command_timeout": "Mesh-Befehlszeitlimit (Sekunden)",
           "provision_attempts": "Versuche für Provisioning Invite",
           "sensor_interval": "Sensor-Abfrageintervall (Sekunden)",
+          "light_poll_interval": "Lichtzustand-Abfrageintervall (Sekunden; 0 deaktiviert)",
           "restore_brightness": "Gespeicherte Helligkeit nach Einschalten wiederherstellen",
           "brightness_delay": "Verzögerung der Helligkeitswiederherstellung (Sekunden)",
           "disconnect_when_idle": "BLE-Verbindung bei Inaktivität freigeben",

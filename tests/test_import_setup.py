@@ -131,6 +131,8 @@ def _coordinator(integration):
     coordinator.transport = None
     coordinator.node = types.SimpleNamespace(configure=AsyncMock())
     coordinator._setup_pending = False
+    coordinator._light_request_lock = asyncio.Lock()
+    coordinator.light_state_reads = {}
     coordinator._disconnect_event = asyncio.Event()
     coordinator._update_entry = Mock(
         side_effect=lambda updates: coordinator.entry.data.update(updates)
@@ -147,6 +149,7 @@ def _coordinator(integration):
         "_start_advertisement_monitor",
         "_start_reconnect_monitor",
         "_start_sensor_polling",
+        "_start_light_polling",
         "_arm_idle_disconnect",
     ):
         setattr(coordinator, method, Mock())

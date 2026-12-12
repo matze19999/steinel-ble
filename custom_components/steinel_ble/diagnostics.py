@@ -73,6 +73,7 @@ async def async_get_config_entry_diagnostics(
             == "setup_in_progress",
             "setup_pending": coordinator._setup_pending,
             "connection": dict(coordinator.connection_diagnostics),
+            "light_state_reads": dict(coordinator.light_state_reads),
             "reachable": coordinator.reachable,
             "advertisement_available": coordinator.advertisement_available,
             "last_advertisement": coordinator.last_advertisement,

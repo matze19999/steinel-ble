@@ -72,6 +72,7 @@
           "command_timeout": "Mesh command timeout (seconds)",
           "provision_attempts": "Provisioning Invite attempts",
           "sensor_interval": "Sensor polling interval (seconds)",
+          "light_poll_interval": "Light state polling interval (seconds; 0 disables)",
           "restore_brightness": "Restore remembered brightness after turning on",
           "brightness_delay": "Brightness restore delay (seconds)",
           "disconnect_when_idle": "Release the BLE connection when idle",

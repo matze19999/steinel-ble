@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.2
+
+- Refresh physical light states on existing healthy connections every 30
+  seconds, independently of sensor discovery (#9). Imported lamps without
+  status publications can now report automatic dimming and switching off
+  without reloading the entry. Configure the interval or set it to 0 to
+  disable background light reads.
+- Support `homeassistant.update_entity` on individual light entities for
+  an immediate read without reloading. Explicit refreshes may reconnect;
+  background polling never wakes an idle-disconnected or unavailable node.
+- Serialize light reads and writes to prevent competing requests from
+  consuming each other's acknowledgements. Stop a background cycle between
+  queries when a light command is waiting. Cancel polling tasks on unload.
+- Validate response shapes, retain confirmed state on missing replies and
+  expose per-element read timestamps, source and errors in diagnostics under
+  `runtime.light_state_reads`. Mesh group lights remain assumed-state entities.
+- Use only bound model Gets with the existing AppKey; preserve imported
+  keys, bindings, subscriptions, publications and lamp automation settings.
+
 ## 0.10.1
 
 - Expose live connection diagnostics while initial setup is still running

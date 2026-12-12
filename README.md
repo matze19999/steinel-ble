@@ -339,6 +339,39 @@ handling and separate group/permanent-light controls still need a hardware
 retest. L 830 scene changes (particularly scene 7) and OnPowerUp writes have
 not yet been verified on hardware.
 
+### Light state refresh
+
+From v0.10.2, individual light entities are actively read every 30 seconds
+while their proxy connection is healthy. This also works for imported lamps
+without unsolicited status publications and without detected motion/sensor
+entities, such as the reported RS PRO 5100 SC. The integration uses the same
+bound model Get requests as during setup and leaves Mesh configuration and
+native lamp automation unchanged. The final RS5100 hardware retest is pending.
+
+Set **Light state polling interval** in *Configure* to change the delay
+between cycles; `0` disables background light polling. Slow or unanswered
+queries can extend a cycle. Read timeouts preserve the last confirmed state.
+Light commands take priority between queries. Background reads use an
+existing connection and do not wake a node disconnected by the idle option.
+
+To read a specific light immediately, use *Developer tools → Actions*:
+
+```yaml
+action: homeassistant.update_entity
+target:
+  entity_id: light.your_steinel_lamp
+```
+
+Replace the example with the actual light entity. You can also select its
+separate light-controller entity. Explicit updates can reconnect when needed;
+they do not reload the integration or switch the lamp. Mesh group lights keep
+an assumed state and are not actively queried as a group.
+
+Device diagnostics include `runtime.light_state_reads`, keyed by element
+address, with the last attempt/success, reason (`startup`, `poll`, `manual`)
+and errors per Get opcode. Debug logs identify successful reads and missing
+replies, which helps compare a complete motion/dimming/off cycle with HA.
+
 ### Connection options
 
 Open *Settings → Devices & services → STEINEL Connect Bluetooth Mesh*, select
@@ -347,6 +380,7 @@ the device and choose *Configure* to adjust:
 - BLE connection and Provisioning Invite attempts;
 - the acknowledged Mesh command timeout;
 - the sensor polling interval;
+- the light state polling interval (30 seconds by default, 0 to disable);
 - remembered-brightness restoration and its delay; and
 - optional release of an idle BLE connection and the idle delay; and
 - the time after which a missing Bluetooth advertisement marks the device as

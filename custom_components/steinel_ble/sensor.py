@@ -1,4 +1,4 @@
-"""Environmental sensors exposed by the Steinel Sensor Extension model."""
+"""Environmental sensors reported by supported STEINEL Mesh sensor models."""
 
 from __future__ import annotations
 
@@ -20,13 +20,9 @@ from homeassistant.core import callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SteinelConfigEntry
-from .const import (
-    MODEL_SENSOR_SERVER,
-    MODEL_STEINEL_SENSOR_EXTENSION,
-    STEINEL_COMPANY_ID,
-)
 from .coordinator import SteinelCoordinator
 from .mesh import ElementComposition
+from .sensor_discovery import async_register_sensor_discovery, valid_sensor_value
 from .sensor_protocol import SENSOR_PROPERTIES
 
 _META: dict[str, tuple[str | None, str | None]] = {
@@ -50,21 +46,21 @@ async def async_setup_entry(
     entry: SteinelConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Create typed sensors only for elements with Sensor Extension."""
+    """Create declared sensors and discover valid values received later."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        SteinelPropertySensor(coordinator, element, name, property_id)
-        for element in coordinator.all_elements
-        if MODEL_SENSOR_SERVER in element.sig_models
-        or (STEINEL_COMPANY_ID, MODEL_STEINEL_SENSOR_EXTENSION) in element.vendor_models
-        for name, property_id in SENSOR_PROPERTIES.items()
-        if name in coordinator.sensor_properties.get(str(element.address), [])
-        if name not in ("presence", "motion")
+    async_register_sensor_discovery(
+        coordinator,
+        entry,
+        async_add_entities,
+        (name for name in SENSOR_PROPERTIES if name not in ("motion", "presence")),
+        lambda element, name: SteinelPropertySensor(
+            coordinator, element, name, SENSOR_PROPERTIES[name]
+        ),
     )
 
 
 class SteinelPropertySensor(SensorEntity):
-    """A polled Bluetooth SIG property carried by a Steinel vendor model."""
+    """A decoded SIG property received from a supported Mesh sensor model."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -102,9 +98,10 @@ class SteinelPropertySensor(SensorEntity):
         value = self.coordinator.sensor_values.get(
             (self.element.address, self.name_key)
         )
-        if value is None:
-            return
-        self._attr_native_value = value.value
-        self._attr_available = value.value is not None and self.coordinator.reachable
-        self._attr_extra_state_attributes = {"raw": value.raw.hex(" ").upper()}
+        valid = valid_sensor_value(self.name_key, value)
+        self._attr_native_value = value.value if valid else None
+        self._attr_available = valid and self.coordinator.available
+        self._attr_extra_state_attributes = (
+            {"raw": value.raw.hex(" ").upper()} if value is not None else {}
+        )
         self.async_write_ha_state()

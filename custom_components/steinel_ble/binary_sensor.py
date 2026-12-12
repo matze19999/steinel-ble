@@ -1,4 +1,4 @@
-"""Presence entity for the Steinel Sensor Extension model."""
+"""Motion and presence entities reported by supported STEINEL Mesh sensors."""
 
 from __future__ import annotations
 
@@ -10,13 +10,9 @@ from homeassistant.core import callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SteinelConfigEntry
-from .const import (
-    MODEL_SENSOR_SERVER,
-    MODEL_STEINEL_SENSOR_EXTENSION,
-    STEINEL_COMPANY_ID,
-)
 from .coordinator import SteinelCoordinator
 from .mesh import ElementComposition
+from .sensor_discovery import async_register_sensor_discovery, valid_sensor_value
 
 
 async def async_setup_entry(
@@ -24,15 +20,14 @@ async def async_setup_entry(
     entry: SteinelConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Create presence sensors for Sensor Extension elements."""
+    """Create declared binary sensors and discover valid reports received later."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        SteinelMotionSensor(coordinator, element, name)
-        for element in coordinator.all_elements
-        if MODEL_SENSOR_SERVER in element.sig_models
-        or (STEINEL_COMPANY_ID, MODEL_STEINEL_SENSOR_EXTENSION) in element.vendor_models
-        for name in ("motion", "presence")
-        if name in coordinator.sensor_properties.get(str(element.address), [])
+    async_register_sensor_discovery(
+        coordinator,
+        entry,
+        async_add_entities,
+        ("motion", "presence"),
+        lambda element, name: SteinelMotionSensor(coordinator, element, name),
     )
 
 
@@ -71,11 +66,13 @@ class SteinelMotionSensor(BinarySensorEntity):
         value = self.coordinator.sensor_values.get(
             (self.element.address, self.name_key)
         )
-        if value is None:
-            return
-        self._attr_is_on = value.value if isinstance(value.value, bool) else None
-        self._attr_available = (
-            self._attr_is_on is not None and self.coordinator.reachable
+        self._attr_is_on = (
+            value.value if valid_sensor_value(self.name_key, value) else None
         )
-        self._attr_extra_state_attributes = {"raw": value.raw.hex(" ").upper()}
+        self._attr_available = (
+            self._attr_is_on is not None and self.coordinator.available
+        )
+        self._attr_extra_state_attributes = (
+            {"raw": value.raw.hex(" ").upper()} if value is not None else {}
+        )
         self.async_write_ha_state()

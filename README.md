@@ -271,6 +271,34 @@ working on the source installation. The combined upstream port is covered by
 unit tests but has not yet been tested on the lamp. These observations do not
 establish long-term reconnection reliability after a power outage.
 
+### Discovery from received sensor reports
+
+From v0.11.1, motion, presence and numeric sensor entities can also be created
+from valid decoded reports when initial property discovery returned an empty
+list. This applies to already received data at platform setup and to later
+reports. The element must expose a bound SIG Sensor Server or the STEINEL
+Sensor Extension. Existing unique IDs are retained and entities are added
+only once. False motion and zero lux count as valid values; unknown or
+malformed reports do not create entities. Missing/unknown readings become
+unavailable, and recent advertising alone does not keep a property sensor
+available after its coordinator loses Mesh availability.
+
+The fallback only exposes received data. It does not promote observations
+into the declared property list, trigger new sensor probes or polling,
+connect another proxy, change publications, or infer a motion-clear timeout.
+Existing declared-property polling and light-state polling remain separate.
+No reset, reimport or model rescan is required; newly observed properties
+appear once a valid report arrives.
+
+This follows wehape1808's report in #10 for product **7586**, firmware **8.1.29**,
+advertised as `X-LED Home`. The exact retail SKU was not independently verified.
+The contributor's hardware tests used locally extended v0.10.1 platforms and a
+modified Pi proxy, so they do not establish validation of an unmodified
+release or isolate a proxy lifecycle defect. The final upstream fallback
+needs a hardware retest. The proposed RSSI age/source diagnostic is a separate
+follow-up: advertisement age, scanner presence and Mesh connection health
+describe different things and must not silently refresh a cached measurement.
+
 ### L 270 SC (product 7643)
 
 The L 270 contribution was tested by its author with firmware 4.1.29. Its

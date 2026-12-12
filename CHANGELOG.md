@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.11.1
+
+- Address wehape1808's product 7586 / firmware 8.1.29 report (#10): discover
+  valid, already received properties even when the declared sensor-property
+  list is empty, both during platform setup and when later reports arrive.
+- Share discovery between sensor and binary-sensor platforms, retain existing
+  unique IDs, require a bound SIG Sensor Server or STEINEL Sensor Extension,
+  and avoid duplicate entities. False motion and zero lux are valid first
+  values; unknown, malformed or unsupported reports do not create entities.
+- Use coordinator Mesh availability for property sensors. Clear cached entity
+  state/attributes when a value disappears or becomes unknown, rather than
+  keeping a stale available state based only on advertisement reachability.
+- Remove discovery listeners on unload. Observed values do not change the
+  declared property list or start extra sensor requests, connections,
+  publication changes or motion-clear timers.
+- RSSI freshness semantics and the locally modified Pi-proxy lifecycle remain
+  separate follow-up topics. The reported retail SKU is not independently
+  verified; the final upstream fallback still needs a hardware retest.
+
 ## 0.11.0
 
 - Fix separate LC-controller light feedback (#9): poll Light LC OnOff only

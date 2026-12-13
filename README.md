@@ -373,8 +373,9 @@ From v0.10.2, individual light entities are actively read every 30 seconds
 while their proxy connection is healthy. This also works for imported lamps
 without unsolicited status publications and without detected motion/sensor
 entities, such as the reported RS PRO 5100 SC. The integration uses the same
-bound model Get requests as during setup and leaves Mesh configuration and
-native lamp automation unchanged. The final RS5100 hardware retest is pending.
+bound model Get requests as during setup. On the RS PRO 5100 SC, Peter reported
+that the dashboard followed a complete cycle with 30-second polling on v0.11.0.
+The separate LC entity stayed stable during his test. [Hardware report](https://github.com/matze19999/steinel-ble/issues/9#issuecomment-7656656419)
 
 Set **Light state polling interval** in *Configure* to change the delay
 between cycles; `0` disables background light polling. Slow or unanswered
@@ -487,9 +488,18 @@ for permanent use. Polling can miss pulses shorter than its effective cycle.
 A confirmed clear report changes motion to off. A timeout does not invent a
 clear or reset the last confirmed state; unknown data remains unknown. Review
 `runtime.sensor_reads` (`reason: poll`, timestamps/errors) and
-`runtime.sensor_polling_properties` to assess actual results. The contributor
-tested automatic motion/clear with a local adaptation; the final opt-in,
-batching and persistence implementation needs an upstream hardware retest.
+`runtime.sensor_polling_properties` to assess actual results.
+
+Peter tested v0.13.0 on an RS PRO 5100 SC (7509, firmware 4.2.29). At a
+two-second interval, automatic reads detected motion and cleared it after he
+left the corridor. The polling plan survived an HA restart, and polling
+resumed without another manual read. Long-term operation at that interval,
+motion detection in daylight, and recovery after an automation failure
+still need testing. [Hardware report](https://github.com/matze19999/steinel-ble/issues/9#issuecomment-7674170516)
+
+That lamp returned `c409ffffff` for illuminance. The Sensor Status carries
+Present Ambient Light Level (`0x004E`) with the value `0xFFFFFF`, which
+indicates an unknown reading. [Bluetooth SIG Device Properties](https://btprodspecificationrefs.blob.core.windows.net/device-properties/Device_Properties.pdf#page=38) · [Illuminance encoding](https://btprodspecificationrefs.blob.core.windows.net/gatt-specification-supplement/GATT_Specification_Supplement.pdf#page=124)
 
 ### Optional direct status publication for imported lamps
 
@@ -524,8 +534,9 @@ after reconnection. These records contain no Mesh key material.
 Check `runtime.model_publications` in diagnostics for the read/confirmation
 result and action: `configured_empty`, `already_managed`, `preserved_existing`,
 `restored_unassigned` or `preserved_external_change`. Configuration failures
-leave light polling available. The final opt-in and restoration code still
-needs a hardware retest.
+leave light polling available. Peter reported immediate on/off updates after
+enabling this option on his RS PRO 5100 SC with v0.11.0. Restoring an empty target
+after disabling the option still needs a hardware test. [Hardware report](https://github.com/matze19999/steinel-ble/issues/9#issuecomment-7656656419)
 
 The separate LC entity represents controller state, not measured physical
 brightness. In standby/basic-light situations it can differ from the main

@@ -35,6 +35,7 @@ from .const import (
     CONF_LIGHT_POLL_INTERVAL,
     CONF_MODEL_SCHEMA_VERSION,
     CONF_NET_KEY,
+    CONF_POLL_OBSERVED_SENSORS,
     CONF_PRODUCT_ID,
     CONF_PROVISION_ATTEMPTS,
     CONF_PUBLICATION_APP_KEY_INDEX,
@@ -43,6 +44,7 @@ from .const import (
     CONF_SENSOR_INTERVAL,
     CONF_SENSOR_PROPERTIES,
     CONF_SENSOR_SCHEMA_VERSION,
+    CONF_SIG_SENSOR_PROPERTIES,
     CONF_SOURCE_ADDRESS,
     CONF_STATIC_OOB,
     DEFAULT_ADVERTISEMENT_TIMEOUT,
@@ -414,6 +416,7 @@ class SteinelOptionsFlow(OptionsFlow):
                     CONF_MODEL_SCHEMA_VERSION,
                     CONF_SENSOR_PROPERTIES,
                     CONF_SENSOR_SCHEMA_VERSION,
+                    CONF_SIG_SENSOR_PROPERTIES,
                 ):
                     data.pop(key, None)
                 self.hass.config_entries.async_update_entry(
@@ -457,7 +460,11 @@ class SteinelOptionsFlow(OptionsFlow):
                         default=options.get(
                             CONF_SENSOR_INTERVAL, DEFAULT_SENSOR_INTERVAL
                         ),
-                    ): number(30, 3600, 10),
+                    ): number(2, 3600),
+                    vol.Required(
+                        CONF_POLL_OBSERVED_SENSORS,
+                        default=options.get(CONF_POLL_OBSERVED_SENSORS, False),
+                    ): BooleanSelector(),
                     vol.Required(
                         CONF_LIGHT_POLL_INTERVAL,
                         default=options.get(

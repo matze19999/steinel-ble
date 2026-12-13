@@ -283,8 +283,8 @@ malformed reports do not create entities. Missing/unknown readings become
 unavailable, and recent advertising alone does not keep a property sensor
 available after its coordinator loses Mesh availability.
 
-The fallback only exposes received data. It does not promote observations
-into the declared property list, trigger new sensor probes or polling,
+The passive fallback only exposes received data. By default it does not
+promote observations into the declared property list, trigger sensor polling,
 connect another proxy, change publications, or infer a motion-clear timeout.
 Existing declared-property polling and light-state polling remain separate.
 No reset, reimport or model rescan is required; newly observed properties
@@ -419,8 +419,10 @@ whether the integration has discovered a separate motion/presence sensor:
 These are explicit operations. Normal main-light on/off remains manual and
 does not automatically enable LC settings. The existing permanent-light
 switch still has its own sensor-discovery eligibility. New actions do not
-require that switch to exist. The RS5100 hardware must still verify that its
-firmware resumes motion automation and executes the desired timing sequence.
+require that switch to exist. Peter reported a successful native full-light,
+basic-light and off cycle with unmodified v0.12.0. Recovery of previously
+disabled automation is still unconfirmed: both mode flags were already on
+in his recovery-button test, and the earlier cause remains open.
 
 Use the device page or the standard `button.press` action in an automation:
 
@@ -439,7 +441,9 @@ The diagnostic **Read sensor values** button is available when the imported
 or configured node has bound SIG Sensor Servers. It sends one unfiltered
 Sensor Get per such element. Valid decoded motion, presence and lux can then
 create entities through observed-value discovery. The action does not change
-model bindings/publications or start continuous sensor polling. A motion
+model bindings/publications. With default settings it does not start continuous
+sensor polling. From v0.13.0 it remembers valid capabilities locally for the
+separate opt-in polling option below. A motion
 entity created from one read does not prove that future motion events will
 be published; firmware support and subsequent reports still need checking.
 
@@ -448,6 +452,44 @@ keeps the light off. `runtime.sensor_reads` contains timestamps, property IDs,
 raw Sensor Status payloads and errors; `sensor_values`/`sensor_raw_values`
 show the existing decoder's results. If the motion properties are absent,
 no movement is invented from the lamp's on/off state.
+
+### Optional polling of learned SIG sensor values
+
+From v0.13.0, **Poll additionally learned SIG sensor values** in *Configure*
+enables repeated reads after a successful sensor observation. It is off by
+default, preserving passive-only discovery. To use it:
+
+1. Enable the option and choose a sensor polling interval (minimum 2 seconds;
+   the default remains 90 seconds).
+2. Press **Read sensor values** once. Valid motion `False` and zero lux are
+   accepted. The successful Get remembers supported property names in the
+   local HA `sig_sensor_properties` cache, without writing lamp configuration.
+3. Keep the proxy connection available. Subsequent cycles use an unfiltered
+   SIG Sensor Get for all learned properties of each element, including
+   elements that also expose the vendor extension. No repeated button press
+   or reload is needed, and the learned plan survives an HA restart.
+
+When enabled, later valid SIG reports can also expand the plan. A waiting
+loop with no learned properties sends no extra requests. Declared properties
+remain separate; unrelated vendor reads keep their existing route. An
+explicit model/sensor rescan clears the learned cache. With the option off,
+received data can still create entities without starting active reads.
+
+There is one Get per learned element per cycle, not one per property. Reads
+are serialized and background learned reads skip busy light commands and
+idle/offline connections. They do not change bindings or publications. The
+interval is a delay after a cycle completes; response times and timeouts add
+to the actual cadence. Two elements at two seconds can produce roughly one
+Get per second before responses, segmentation, retransmissions and relays.
+The short interval is available for testing, not a confirmed low-load setting
+for permanent use. Polling can miss pulses shorter than its effective cycle.
+
+A confirmed clear report changes motion to off. A timeout does not invent a
+clear or reset the last confirmed state; unknown data remains unknown. Review
+`runtime.sensor_reads` (`reason: poll`, timestamps/errors) and
+`runtime.sensor_polling_properties` to assess actual results. The contributor
+tested automatic motion/clear with a local adaptation; the final opt-in,
+batching and persistence implementation needs an upstream hardware retest.
 
 ### Optional direct status publication for imported lamps
 

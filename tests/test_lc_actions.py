@@ -17,6 +17,7 @@ from tests.test_lc_controls import controls as controls  # noqa: F401
 def lamp(controls):
     c = controls.coordinator
     c.entry.data.update(product_id=7509, existing_mesh=True, sensor_properties={})
+    c._update_entry = Mock(side_effect=lambda values: c.entry.data.update(values))
     states = {False: False, True: False}
     c.node.next_tid = Mock(return_value=7)
     c.node.send_access = AsyncMock()
@@ -191,7 +192,15 @@ def test_read_sensor_values_is_read_only_and_decodes_real_properties(lamp):
     assert c.sensor_values[(12, "motion")].value is False
     assert c.sensor_values[(13, "illuminance")].value == 49
     assert c.sensor_reads["000c"]["properties"] == ["0042"]
-    assert c.entry.data == original
+    assert c.entry.data["sig_sensor_properties"] == {
+        "12": ["motion"],
+        "13": ["illuminance"],
+    }
+    assert {
+        key: value
+        for key, value in c.entry.data.items()
+        if key != "sig_sensor_properties"
+    } == original
     c.node.configure.assert_not_awaited()
     c.node.send_access.assert_not_awaited()
 

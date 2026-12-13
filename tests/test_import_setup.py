@@ -197,6 +197,7 @@ def test_one_time_rescan_removes_sensor_schema_and_keeps_imported_keys(integrati
         "model_schema_version": 3,
         "sensor_schema_version": 3,
         "sensor_properties": {"12": ["motion"]},
+        "sig_sensor_properties": {"12": ["motion"]},
     }
     flow.config_entry = types.SimpleNamespace(data=data)
     update = Mock()
@@ -210,6 +211,7 @@ def test_one_time_rescan_removes_sensor_schema_and_keeps_imported_keys(integrati
         "model_schema_version",
         "sensor_properties",
         "sensor_schema_version",
+        "sig_sensor_properties",
     ):
         assert key not in new_data
     for key in ("net_key", "app_key", "device_key", "imported_elements"):

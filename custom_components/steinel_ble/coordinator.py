@@ -51,6 +51,7 @@ from .const import (
     CONF_MODEL_SCHEMA_VERSION,
     CONF_NET_KEY,
     CONF_NODE_STATE,
+    CONF_POLL_OBSERVED_SENSORS,
     CONF_PRODUCT_ID,
     CONF_PROVISION_ATTEMPTS,
     CONF_PUBLICATION_APP_KEY_INDEX,
@@ -60,6 +61,7 @@ from .const import (
     CONF_SENSOR_PROPERTIES,
     CONF_SENSOR_SCHEMA_VERSION,
     CONF_SEQUENCE,
+    CONF_SIG_SENSOR_PROPERTIES,
     CONF_SOURCE_ADDRESS,
     CONF_STATIC_OOB,
     CONF_UNICAST_ADDRESS,
@@ -1758,6 +1760,98 @@ class SteinelCoordinator:
             self._arm_idle_disconnect()
             self._notify()
 
+    @property
+    def polled_sensor_properties(self) -> dict[str, list[str]]:
+        """Keep optional learned SIG properties separate from declared discovery."""
+        properties = {key: list(names) for key, names in self.sensor_properties.items()}
+        if self._option(CONF_POLL_OBSERVED_SENSORS, False):
+            for element in self.all_elements:
+                names = self._learned_sig_properties(element.address)
+                if names:
+                    key = str(element.address)
+                    properties[key] = sorted(set(properties.get(key, [])) | set(names))
+        return properties
+
+    def _learned_sig_properties(self, address: int) -> list[str]:
+        if not any(
+            e.address == address and MODEL_SENSOR_SERVER in e.sig_models
+            for e in self.all_elements
+        ):
+            return []
+        return [
+            name
+            for name in self.entry.data.get(CONF_SIG_SENSOR_PROPERTIES, {}).get(
+                str(address), []
+            )
+            if name in SENSOR_PROPERTIES
+        ]
+
+    def _remember_sig_sensor_properties(
+        self, address: int, values: dict[int, bytes]
+    ) -> None:
+        if self._shutting_down:
+            return
+        if not any(
+            e.address == address and MODEL_SENSOR_SERVER in e.sig_models
+            for e in self.all_elements
+        ):
+            return
+        names = {
+            name
+            for name, property_id in SENSOR_PROPERTIES.items()
+            if property_id in values
+            and decode_sensor_value(name, values[property_id]).value is not None
+        }
+        if not names:
+            return
+        stored = dict(self.entry.data.get(CONF_SIG_SENSOR_PROPERTIES, {}))
+        known = set(stored.get(str(address), []))
+        if names - known:
+            stored[str(address)] = sorted(known | names)
+            self._update_entry({CONF_SIG_SENSOR_PROPERTIES: stored})
+
+    async def _async_read_sig_sensor_element(
+        self, node: MeshNode, address: int, *, reason: str
+    ) -> None:
+        """One unfiltered, serialized Get for all properties of a known element."""
+        record: dict[str, Any] = {
+            "attempted_at": datetime.now(UTC),
+            "confirmed": False,
+            "reason": reason,
+        }
+        self.sensor_reads[f"{address:04x}"] = record
+
+        def matches(data):
+            try:
+                decode_sensor_status(data)
+            except ValueError:
+                return False
+            return True
+
+        try:
+            async with self._sensor_request_lock:
+                src, data = await node.request(
+                    address,
+                    OP_SENSOR_GET,
+                    b"",
+                    OP_SENSOR_STATUS,
+                    timeout=5,
+                    response_matcher=matches,
+                )
+            if src != address or not matches(data):
+                raise ValueError("Invalid Sensor Status response")
+            properties = decode_sensor_status(data)
+            self._remember_sig_sensor_properties(address, properties)
+            record.update(
+                confirmed=True,
+                raw=data.hex(),
+                properties=[f"{p:04x}" for p in properties],
+                received_at=datetime.now(UTC),
+            )
+        except (TimeoutError, BleakError, ConnectionError, ValueError) as err:
+            record["error"] = str(err) or type(err).__name__
+            raise
+
     async def async_read_sensor_values(self, primary: int) -> None:
         """Read exposed SIG properties without binding or publishing models."""
         elements = [
@@ -1770,43 +1864,17 @@ class SteinelCoordinator:
             raise HomeAssistantError("No bound SIG Sensor Server on this node")
         errors: list[str] = []
 
-        def matches(data):
-            try:
-                decode_sensor_status(data)
-            except ValueError:
-                return False
-            return True
-
         try:
             node = await self.async_ensure_connected()
             for element in elements:
-                record: dict[str, Any] = {
-                    "attempted_at": datetime.now(UTC),
-                    "confirmed": False,
-                }
-                self.sensor_reads[f"{element.address:04x}"] = record
                 try:
-                    async with self._sensor_request_lock:
-                        src, data = await node.request(
-                            element.address,
-                            OP_SENSOR_GET,
-                            b"",
-                            OP_SENSOR_STATUS,
-                            timeout=5,
-                            response_matcher=matches,
-                        )
-                    if src != element.address or not matches(data):
-                        raise ValueError("Invalid Sensor Status response")
-                    properties = decode_sensor_status(data)
-                    record.update(
-                        confirmed=True,
-                        raw=data.hex(),
-                        properties=[f"{p:04x}" for p in properties],
-                        received_at=datetime.now(UTC),
+                    await self._async_read_sig_sensor_element(
+                        node, element.address, reason="manual"
                     )
                 except (TimeoutError, BleakError, ConnectionError, ValueError) as err:
-                    record["error"] = str(err) or type(err).__name__
-                    errors.append(f"0x{element.address:04X}: {record['error']}")
+                    errors.append(
+                        f"0x{element.address:04X}: {err or type(err).__name__}"
+                    )
             if errors:
                 raise HomeAssistantError(
                     "Sensor reads incomplete: " + "; ".join(errors)
@@ -2069,6 +2137,14 @@ class SteinelCoordinator:
         try:
             node = await self.async_ensure_connected()
             product_id = str(self.entry.data.get(CONF_PRODUCT_ID))
+            learned_sig = bool(
+                self._option(CONF_POLL_OBSERVED_SENSORS, False)
+                and property_id
+                in {
+                    SENSOR_PROPERTIES[name]
+                    for name in self._learned_sig_properties(address)
+                }
+            )
             # A known element with a SIG Sensor Server but without the STEINEL
             # extension (the L 830 SC daylight sensor) only answers SIG Gets.
             plain_sig = any(
@@ -2086,6 +2162,7 @@ class SteinelCoordinator:
                     and property_id == SENSOR_PROPERTIES["illuminance"]
                 )
                 or plain_sig
+                or learned_sig
             ):
                 # These split illuminance elements require unfiltered SIG queries.
                 async with self._sensor_request_lock:
@@ -2094,6 +2171,7 @@ class SteinelCoordinator:
                         OP_SENSOR_GET,
                         b""
                         if property_id == SENSOR_PROPERTIES["illuminance"]
+                        or learned_sig
                         else property_id.to_bytes(2, "little"),
                         OP_SENSOR_STATUS,
                         timeout=timeout
@@ -2480,7 +2558,9 @@ class SteinelCoordinator:
     def _start_sensor_polling(self) -> None:
         """Start one polling loop for all properties of this node."""
         properties = self.sensor_properties
-        if properties and (self._sensor_task is None or self._sensor_task.done()):
+        if (properties or self._option(CONF_POLL_OBSERVED_SENSORS, False)) and (
+            self._sensor_task is None or self._sensor_task.done()
+        ):
             self._sensor_task = self.entry.async_create_background_task(
                 self.hass,
                 self._async_sensor_poll_loop(),
@@ -2502,7 +2582,10 @@ class SteinelCoordinator:
         await self._async_poll_sensors()
         while not self._shutting_down:
             await asyncio.sleep(
-                float(self._option(CONF_SENSOR_INTERVAL, DEFAULT_SENSOR_INTERVAL))
+                max(
+                    2,
+                    float(self._option(CONF_SENSOR_INTERVAL, DEFAULT_SENSOR_INTERVAL)),
+                )
             )
             await self._async_poll_sensors()
 
@@ -2510,9 +2593,45 @@ class SteinelCoordinator:
         """Refresh all properties in one low-priority connection session."""
         if self._light_commands:
             return
-        properties = self.sensor_properties
+        properties = self.polled_sensor_properties
         changed = False
         for address_text, names in properties.items():
+            address = int(address_text)
+            if self._light_commands:
+                break
+            if (
+                self._option(CONF_POLL_OBSERVED_SENSORS, False)
+                and self._learned_sig_properties(address)
+                and str(self.entry.data.get(CONF_PRODUCT_ID)) != "7801"
+            ):
+                # One Get per element, including when both motion and lux
+                # were learned. Do not reconnect or defeat idle disconnect.
+                if not (
+                    self._shutting_down
+                    or self._setup_pending
+                    or not self.available
+                    or self._connection_failed
+                    or self.node is None
+                    or not self.transport
+                    or not self.transport.client
+                    or not self.transport.client.is_connected
+                ):
+                    try:
+                        await self._async_read_sig_sensor_element(
+                            self.node, address, reason="poll"
+                        )
+                    except (TimeoutError, BleakError, ConnectionError, ValueError):
+                        _LOGGER.debug(
+                            "Learned SIG sensor read failed for 0x%04X",
+                            address,
+                            exc_info=True,
+                        )
+                # Preserve other declared vendor properties on this element.
+                names = [
+                    name
+                    for name in names
+                    if name not in self._learned_sig_properties(address)
+                ]
             for name in names:
                 if self._light_commands:
                     break
@@ -2523,6 +2642,7 @@ class SteinelCoordinator:
                 if (
                     str(self.entry.data.get(CONF_PRODUCT_ID)) == "7801"
                     and name == "motion"
+                    and name in self.sensor_properties.get(address_text, [])
                 ):
                     continue
                 try:
@@ -2669,6 +2789,10 @@ class SteinelCoordinator:
                 self.sensor_values[(src, name)] = decode_sensor_value(
                     name, values[known_id]
                 )
+        if opcode == OP_SENSOR_STATUS and self._option(
+            CONF_POLL_OBSERVED_SENSORS, False
+        ):
+            self._remember_sig_sensor_properties(src, values)
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.13.0
+
+- Add opt-in polling of learned SIG sensor properties after the RS5100
+  hardware feedback in #9. Successful manual Sensor Gets remember valid
+  property names in a separate HA cache; enabled polling can also learn late
+  SIG reports and survives restarts without changing declared discovery.
+- Keep passive observed-value discovery non-polling by default (#10). The
+  new option is off initially. Its loop can wait for later properties without
+  needing another reload, while an empty plan generates no sensor traffic.
+- Use one unfiltered Get per learned element/cycle, including elements with
+  both SIG and vendor models. Serialize sensor reads, yield between elements
+  to light commands and leave idle/offline reconnection to the existing owner.
+  Preserve unrelated declared vendor reads and the L810's existing loop.
+- Allow sensor intervals from 2 seconds; retain the 90-second default. The
+  cycle is sequential and the interval follows its completion, so timeouts
+  extend the real cadence. Short pulses can still be missed, and long-term
+  Bluetooth load at two seconds is not established by the reported test.
+- Expose the effective plan as `runtime.sensor_polling_properties` and record
+  learned Get outcomes as `runtime.sensor_reads` with reason `poll`. Timeouts
+  retain confirmed readings; unknown reports do not manufacture a motion clear.
+- Clear learned capabilities on an explicit model/sensor rescan. Keep Mesh
+  keys, bindings, subscriptions, publications and native timings unchanged.
+- Peter reports a successful native full/basic/off cycle with v0.12.0; an
+  actual recovery from disabled automation remains unconfirmed because its
+  two mode flags were already enabled in his recovery-button test.
+
 ## 0.12.0
 
 - Add explicit buttons for every bound LC controller, including nodes with

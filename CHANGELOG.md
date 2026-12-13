@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.2
+
+- If the Spot DUO SC model list times out, try binding the standard Sensor
+  Server on each known element of a lamp provisioned by Home Assistant.
+  Keep only confirmed bindings and read their sensor values. Diagnostics
+  retain the model list timeout and any per-element errors. Motion and
+  illuminance support still need confirmation on the lamp.
+
 ## 0.13.1
 
 - Discover standard Sensor Servers on the Spot DUO SC (product 6994) from

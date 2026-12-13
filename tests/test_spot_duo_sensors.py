@@ -72,15 +72,53 @@ def test_setup_binds_only_the_reported_model_and_reads_valid_values(lamp):
     assert lamp.polled_sensor_properties == {}
 
 
-@pytest.mark.parametrize(
-    "reply", [(0x101, bytes(11)), (0x100, bytes(15)), TimeoutError()]
-)
-def test_failed_model_lookup_never_writes_or_prevents_lamp_setup(lamp, reply):
+@pytest.mark.parametrize("reply", [(0x101, bytes(11)), (0x100, bytes(15))])
+def test_invalid_composition_never_writes_or_prevents_lamp_setup(lamp, reply):
     lamp.node.request.side_effect = [reply]
     asyncio.run(lamp._async_setup_spot_duo_sensors())
     lamp.node.request.assert_awaited_once()
     lamp._update_entry.assert_not_called()
     assert lamp.sensor_model_discovery["error"]
+
+
+def test_composition_timeout_probes_local_elements_and_reads_confirmed_model(lamp):
+    reply = lamp.node.request.side_effect
+
+    async def probe(address, opcode, data, expected, **kwargs):
+        if opcode == 0x8008:
+            raise TimeoutError
+        if opcode == 0x803D and data[:2] != b"\x03\x01":
+            assert (address, data[2:], expected, kwargs["device_key"]) == (
+                0x100,
+                b"\x00\x00\x00\x11",
+                0x803E,
+                True,
+            )
+            if data[:2] == b"\x01\x01":
+                raise TimeoutError
+            return address, b"\x02" + data
+        return await reply(address, opcode, data, expected, **kwargs)
+
+    lamp.node.request.side_effect = probe
+    asyncio.run(lamp._async_setup_spot_duo_sensors())
+    calls = lamp.node.request.await_args_list
+    assert [call.args[1] for call in calls] == [0x8008, *([0x803D] * 4), 0x8231]
+    assert [call.args[2][:2] for call in calls[1:5]] == [
+        element.address.to_bytes(2, "little") for element in lamp.elements
+    ]
+    assert lamp.sensor_model_discovery["error"] == "TimeoutError"
+    assert lamp.sensor_model_discovery["fallback"] == "sensor_bind"
+    assert set(lamp.sensor_model_discovery["sensor_errors"]) == {"0100", "0101", "0102"}
+    assert lamp.sensor_model_discovery["sensor_errors"]["0101"] == "TimeoutError"
+    assert [element.sig_models for element in lamp.elements] == [
+        {0x1300},
+        {0x130F},
+        set(),
+        {0x1100},
+    ]
+    assert lamp.entry.data["elements"][3]["sig_models"] == [0x1100]
+    assert lamp.sensor_values[(0x103, "motion")].value is True
+    assert lamp.sensor_values[(0x103, "illuminance")].value == 0
 
 
 def test_imported_devices_keep_existing_bindings(lamp):

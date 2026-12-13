@@ -1285,7 +1285,7 @@ class SteinelCoordinator:
         await self._async_setup_l270_publications()
 
     async def _async_setup_spot_duo_sensors(self) -> None:
-        """Find SIG sensor servers from the Spot DUO SC's actual model list."""
+        """Discover and read SIG sensor servers on a locally provisioned Spot DUO SC."""
         if (
             str(self.entry.data.get(CONF_PRODUCT_ID)) != SPOT_DUO_SC_PRODUCT_ID
             or self.entry.data.get(CONF_EXISTING_MESH)
@@ -1315,17 +1315,25 @@ class SteinelCoordinator:
         except (TimeoutError, BleakError, ConnectionError, ValueError) as err:
             record["error"] = str(err) or type(err).__name__
             _LOGGER.debug("Spot DUO SC model discovery failed: %s", record["error"])
-            return
+            if not isinstance(err, TimeoutError):
+                return
+            # Some Spot DUO SC firmware answers model binds even when the
+            # composition request times out. Test only the known local elements.
+            record["fallback"] = "sensor_bind"
+            candidates = self.elements
+        else:
+            record["reported_elements"] = self._serialize_elements(reported)
+            sensor_addresses = {
+                element.address
+                for element in reported
+                if MODEL_SENSOR_SERVER in element.sig_models
+            }
+            candidates = [e for e in self.elements if e.address in sensor_addresses]
 
-        record["reported_elements"] = self._serialize_elements(reported)
-        elements = {element.address: element for element in self.elements}
-        for element in reported:
-            if MODEL_SENSOR_SERVER not in element.sig_models:
-                continue
-            known = elements[element.address]
+        for element in candidates:
             try:
-                if MODEL_SENSOR_SERVER not in known.sig_models:
-                    if not await self._async_bind_sensor_server(known):
+                if MODEL_SENSOR_SERVER not in element.sig_models:
+                    if not await self._async_bind_sensor_server(element):
                         continue
                     self._update_entry(
                         {CONF_ELEMENTS: self._serialize_elements(self.elements)}

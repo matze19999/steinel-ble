@@ -76,6 +76,7 @@ async def async_get_config_entry_diagnostics(
             "light_state_reads": dict(coordinator.light_state_reads),
             "lc_actions": dict(coordinator.lc_actions),
             "sensor_reads": dict(coordinator.sensor_reads),
+            "sensor_model_discovery": dict(coordinator.sensor_model_discovery),
             "sensor_polling_properties": coordinator.polled_sensor_properties,
             "reachable": coordinator.reachable,
             "advertisement_available": coordinator.advertisement_available,

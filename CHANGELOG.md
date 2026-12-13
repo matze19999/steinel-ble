@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.1
+
+- Discover standard Sensor Servers on the Spot DUO SC (product 6994) from
+  the model list reported by the lamp. For lamps set up by Home Assistant,
+  bind a reported Sensor Server and read its values during normal setup.
+  Valid readings can create entities through the existing sensor discovery.
+- Report the discovered models and any errors in `runtime.sensor_model_discovery`.
+  A failed discovery leaves light control usable. Spot DUO SC sensor readings
+  and native motion behavior during an active BLE connection still need
+  hardware verification.
+
 ## 0.13.0
 
 - Add opt-in polling of learned SIG sensor properties after the RS5100

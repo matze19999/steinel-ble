@@ -95,6 +95,8 @@ from .const import (
     MODEL_STEINEL_SENSOR_EXTENSION,
     NODE_COMPLETE,
     NODE_PENDING,
+    OP_CONFIG_COMPOSITION_DATA_GET,
+    OP_CONFIG_COMPOSITION_DATA_STATUS,
     OP_CONFIG_MODEL_PUBLICATION_GET,
     OP_CONFIG_MODEL_PUBLICATION_SET,
     OP_CONFIG_MODEL_PUBLICATION_STATUS,
@@ -132,11 +134,12 @@ from .const import (
     OP_STEINEL_SENSOR_DATA_STATUS,
     OPERATING_PROFILES,
     SENSOR_SCHEMA_VERSION,
+    SPOT_DUO_SC_PRODUCT_ID,
     STEINEL_COMPANY_ID,
 )
 from .direct import DirectResetClient
 from .gatt import MeshGattTransport
-from .mesh import ElementComposition, MeshNode
+from .mesh import ElementComposition, MeshNode, parse_composition_data
 from .mesh_group import validate_remote_address
 from .provisioning import Provisioner, ProvisioningError
 from .sensor_protocol import (
@@ -172,6 +175,7 @@ class SteinelCoordinator:
         self.lc_modes: dict[tuple[int, bool], bool] = {}
         self.lc_actions: dict[str, dict[str, Any]] = {}
         self.sensor_reads: dict[str, dict[str, Any]] = {}
+        self.sensor_model_discovery: dict[str, Any] = {}
         self.sensor_settings: dict[tuple[int, int], bytes] = {}
         self.l810_profile: int | None = None
         self.operating_profiles: dict[int, int] = {}
@@ -517,6 +521,7 @@ class SteinelCoordinator:
         if self.entry.data.get(CONF_SENSOR_SCHEMA_VERSION, 0) < SENSOR_SCHEMA_VERSION:
             await self._async_detect_sensor_properties()
         await self._async_setup_l810_sensors()
+        await self._async_setup_spot_duo_sensors()
         await self._async_setup_imported_light_publication()
         await self._async_refresh_light_states()
         self.available = True
@@ -1278,6 +1283,65 @@ class SteinelCoordinator:
         if changed:
             self._update_entry({CONF_SENSOR_PROPERTIES: properties})
         await self._async_setup_l270_publications()
+
+    async def _async_setup_spot_duo_sensors(self) -> None:
+        """Find SIG sensor servers from the Spot DUO SC's actual model list."""
+        if (
+            str(self.entry.data.get(CONF_PRODUCT_ID)) != SPOT_DUO_SC_PRODUCT_ID
+            or self.entry.data.get(CONF_EXISTING_MESH)
+            or self.node is None
+        ):
+            return
+
+        node = self.node
+        primary = self.primary_address
+        record: dict[str, Any] = {}
+        self.sensor_model_discovery = record
+        try:
+            source, data = await node.request(
+                primary,
+                OP_CONFIG_COMPOSITION_DATA_GET,
+                b"\x00",
+                OP_CONFIG_COMPOSITION_DATA_STATUS,
+                device_key=True,
+                timeout=5,
+                response_matcher=lambda data: len(data) >= 11 and data[0] == 0,
+            )
+            if source != primary:
+                raise ValueError("Composition Data came from a different node")
+            reported = parse_composition_data(data, primary)
+            if not reported or len(reported) != len(self.elements):
+                raise ValueError("Composition Data element count does not match setup")
+        except (TimeoutError, BleakError, ConnectionError, ValueError) as err:
+            record["error"] = str(err) or type(err).__name__
+            _LOGGER.debug("Spot DUO SC model discovery failed: %s", record["error"])
+            return
+
+        record["reported_elements"] = self._serialize_elements(reported)
+        elements = {element.address: element for element in self.elements}
+        for element in reported:
+            if MODEL_SENSOR_SERVER not in element.sig_models:
+                continue
+            known = elements[element.address]
+            try:
+                if MODEL_SENSOR_SERVER not in known.sig_models:
+                    if not await self._async_bind_sensor_server(known):
+                        continue
+                    self._update_entry(
+                        {CONF_ELEMENTS: self._serialize_elements(self.elements)}
+                    )
+                await self._async_read_sig_sensor_element(
+                    node, element.address, reason="startup"
+                )
+            except (TimeoutError, BleakError, ConnectionError, ValueError) as err:
+                record.setdefault("sensor_errors", {})[f"{element.address:04x}"] = (
+                    str(err) or type(err).__name__
+                )
+                _LOGGER.debug(
+                    "Spot DUO SC sensor setup failed for 0x%04X: %s",
+                    element.address,
+                    err,
+                )
 
     async def _async_bind_sensor_server(self, element: ElementComposition) -> bool:
         """Bind a standard sensor model only on a node provisioned by HA."""

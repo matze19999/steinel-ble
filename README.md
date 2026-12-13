@@ -454,6 +454,13 @@ raw Sensor Status payloads and errors; `sensor_values`/`sensor_raw_values`
 show the existing decoder's results. If the motion properties are absent,
 no movement is invented from the lamp's on/off state.
 
+On a locally provisioned Spot DUO SC (product 6994, firmware 9.1.27), v0.13.2
+found two SIG Sensor Servers after the model list timed out. A startup read
+confirmed Motion Sensed (`0x0042`) at the primary address plus two and Present
+Ambient Light Level (`0x004E`) at the primary address plus three. Both entities
+appeared in Home Assistant. Later state changes and native motion-triggered
+lighting during an active BLE connection still need hardware verification.
+
 ### Optional polling of learned SIG sensor values
 
 From v0.13.0, **Poll additionally learned SIG sensor values** in *Configure*
@@ -709,8 +716,8 @@ For a failed automatic reset, first verify that:
 - The L 845 C is the primary hardware used for real-device validation. Other
   devices are detected by their advertised services and model composition, but
   not every STEINEL product and firmware version has been tested.
-- Sensor support depends on STEINEL's vendor Sensor Extension model. Entities
-  for properties not implemented by a device remain unavailable.
+- Sensor support depends on the device's STEINEL Sensor Extension or standard
+  SIG Sensor Server and the properties each exposes.
 - Scene management, additional vendor-specific settings, firmware updates and
   Bluetooth Mesh BLOB/DFU are not currently exposed.
 - A device without imported credentials is either

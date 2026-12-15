@@ -7,6 +7,8 @@ import copy
 import importlib
 import sys
 import types
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import pytest
 
@@ -35,6 +37,7 @@ def platforms(sensors, monkeypatch):
                 "CO2",
                 "PRESSURE",
                 "DURATION",
+                "SIGNAL_STRENGTH",
             )
         }
     )
@@ -42,10 +45,17 @@ def platforms(sensors, monkeypatch):
     monkeypatch.setitem(sys.modules, module.__name__, module)
     const = sys.modules["homeassistant.const"]
     const.PERCENTAGE = "%"
+    const.SIGNAL_STRENGTH_DECIBELS_MILLIWATT = "dBm"
     const.UnitOfPressure = types.SimpleNamespace(PA="Pa")
     const.UnitOfRatio = types.SimpleNamespace(PARTS_PER_MILLION="ppm")
     const.UnitOfTemperature = types.SimpleNamespace(CELSIUS="°C")
     const.UnitOfTime = types.SimpleNamespace(SECONDS="s")
+    entity = types.ModuleType("homeassistant.helpers.entity")
+    entity.EntityCategory = types.SimpleNamespace(DIAGNOSTIC="diagnostic")
+    monkeypatch.setitem(sys.modules, entity.__name__, entity)
+    event = types.ModuleType("homeassistant.helpers.event")
+    event.async_track_time_interval = Mock(return_value=Mock())
+    monkeypatch.setitem(sys.modules, event.__name__, event)
     coordinator = sensors.coordinator
     coordinator.entry.data["sensor_properties"] = {}
     coordinator.elements = [
@@ -56,25 +66,109 @@ def platforms(sensors, monkeypatch):
     binary = importlib.import_module(f"{name}.binary_sensor")
     numeric = importlib.import_module(f"{name}.sensor")
     protocol = importlib.import_module(f"{name}.sensor_protocol")
-    binary_entities, numeric_entities, removers = [], [], []
+    binary_entities, numeric_entities, signal_entities, removers = [], [], [], []
     entry = types.SimpleNamespace(
         runtime_data=coordinator, async_on_unload=removers.append
     )
 
     async def setup():
         await binary.async_setup_entry(None, entry, binary_entities.extend)
-        await numeric.async_setup_entry(None, entry, numeric_entities.extend)
+
+        def add_numeric(entities):
+            for entity in entities:
+                if isinstance(entity, numeric.SteinelAdvertisementSignal):
+                    signal_entities.append(entity)
+                else:
+                    numeric_entities.append(entity)
+
+        await numeric.async_setup_entry(None, entry, add_numeric)
 
     return types.SimpleNamespace(
         coordinator=coordinator,
         binary=binary_entities,
         numeric=numeric_entities,
+        signal=signal_entities,
+        sensor_platform=numeric,
         removers=removers,
         setup=setup,
         protocol=protocol,
         deliver=sensors.deliver,
         node=sensors.node,
     )
+
+
+def test_advertisement_signal_ages_cached_samples_independently_of_mesh(
+    platforms, monkeypatch
+):
+    p = platforms
+    module = p.sensor_platform
+    asyncio.run(p.setup())
+    (entity,) = p.signal
+    assert entity._attr_entity_registry_enabled_default is False
+    assert entity._attr_entity_category == "diagnostic"
+    entity.hass = object()
+    entity.async_write_ha_state = Mock()
+    clock = Mock(return_value=200)
+    timestamp = datetime(2026, 12, 15, 13, tzinfo=UTC)
+    monkeypatch.setattr(module, "monotonic", clock)
+    monkeypatch.setattr(module, "datetime", Mock(now=Mock(return_value=timestamp)))
+    cache = Mock(return_value=None)
+    monkeypatch.setattr(
+        module.bluetooth, "async_last_service_info", cache, raising=False
+    )
+
+    asyncio.run(entity.async_added_to_hass())
+    entity.async_write_ha_state.assert_not_called()
+    hass, check_cache, interval = module.async_track_time_interval.call_args.args
+    assert hass is entity.hass and interval == timedelta(seconds=30)
+
+    cache.return_value = types.SimpleNamespace(time=190, rssi=-49, source="scanner 1")
+    check_cache(timestamp)
+    measured = (timestamp - timedelta(seconds=10)).isoformat()
+    assert entity._attr_native_value == -49
+    assert entity._attr_extra_state_attributes == {
+        "source": "scanner 1",
+        "measured_at": measured,
+        "stale": False,
+    }
+    cache.assert_called_with(entity.hass, p.coordinator.address, connectable=True)
+
+    p.coordinator.available = False
+    clock.return_value = 369
+    check_cache(timestamp)
+    entity.async_write_ha_state.assert_called_once()
+    assert entity._attr_extra_state_attributes["stale"] is False
+
+    cache.return_value = None
+    p.coordinator.available = True
+    clock.return_value = 370
+    check_cache(timestamp)
+    assert entity._attr_native_value == -49
+    assert entity._attr_extra_state_attributes["stale"] is True
+    assert entity._attr_extra_state_attributes["measured_at"] == measured
+
+    cache.return_value = types.SimpleNamespace(time=185, rssi=-70, source="scanner 2")
+    check_cache(timestamp)
+    assert entity.async_write_ha_state.call_count == 2
+    assert entity._attr_native_value == -49
+
+    cache.return_value = types.SimpleNamespace(
+        time=370, rssi=module.NO_RSSI_VALUE, source="scanner 2"
+    )
+    check_cache(timestamp)
+    assert entity.async_write_ha_state.call_count == 2
+
+    cache.return_value = types.SimpleNamespace(time=370, rssi=-49, source="scanner 2")
+    check_cache(timestamp)
+    assert entity._attr_native_value == -49
+    assert entity._attr_extra_state_attributes == {
+        "source": "scanner 2",
+        "measured_at": timestamp.isoformat(),
+        "stale": False,
+    }
+    entity.remove_callback()
+    module.async_track_time_interval.return_value.assert_called_once()
+    p.coordinator.async_ensure_connected.assert_not_awaited()
 
 
 def test_late_false_motion_and_zero_lux_create_entities_without_requests(platforms):

@@ -1,9 +1,13 @@
-"""Environmental sensors reported by supported STEINEL Mesh sensor models."""
+"""STEINEL Mesh environmental sensors and Bluetooth signal diagnostics."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from time import monotonic
 from typing import Any
 
+from bleak_retry_connector import NO_RSSI_VALUE
+from homeassistant.components import bluetooth
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -11,19 +15,25 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     PERCENTAGE,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     UnitOfPressure,
     UnitOfRatio,
     UnitOfTemperature,
     UnitOfTime,
 )
 from homeassistant.core import callback
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_time_interval
 
 from . import SteinelConfigEntry
 from .coordinator import SteinelCoordinator
 from .mesh import ElementComposition
 from .sensor_discovery import async_register_sensor_discovery, valid_sensor_value
 from .sensor_protocol import SENSOR_PROPERTIES
+
+_RSSI_CACHE_INTERVAL = timedelta(seconds=30)
+_RSSI_STALE_AFTER = 180
 
 _META: dict[str, tuple[str | None, str | None]] = {
     "illuminance": (SensorDeviceClass.ILLUMINANCE, "lx"),
@@ -46,8 +56,9 @@ async def async_setup_entry(
     entry: SteinelConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Create declared sensors and discover valid values received later."""
+    """Set up the signal diagnostic and discover supported Mesh sensors."""
     coordinator = entry.runtime_data
+    async_add_entities([SteinelAdvertisementSignal(coordinator)])
     async_register_sensor_discovery(
         coordinator,
         entry,
@@ -57,6 +68,66 @@ async def async_setup_entry(
             coordinator, element, name, SENSOR_PROPERTIES[name]
         ),
     )
+
+
+class SteinelAdvertisementSignal(SensorEntity):
+    """Expose the last cached connectable advertisement's signal strength."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "advertisement_signal"
+    _attr_should_poll = False
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+    _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
+    _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+
+    def __init__(self, coordinator: SteinelCoordinator) -> None:
+        self._address = coordinator.address
+        self._attr_unique_id = f"{self._address}_advertisement_signal"
+        self._attr_device_info = coordinator.device_info
+        self._sample_time: float | None = None
+        self._attr_extra_state_attributes: dict[str, Any] = {}
+
+    async def async_added_to_hass(self) -> None:
+        """Read the HA Bluetooth cache when enabled, without scheduling a scan."""
+        self._async_read_cache()
+        self.async_on_remove(
+            async_track_time_interval(
+                self.hass, self._async_read_cache, _RSSI_CACHE_INTERVAL
+            )
+        )
+
+    @callback
+    def _async_read_cache(self, _now: datetime | None = None) -> None:
+        info = bluetooth.async_last_service_info(
+            self.hass, self._address, connectable=True
+        )
+        now = monotonic()
+        if (
+            info is not None
+            and info.rssi not in (None, NO_RSSI_VALUE)
+            and (self._sample_time is None or info.time > self._sample_time)
+        ):
+            age = max(0, now - info.time)
+            self._sample_time = info.time
+            self._attr_native_value = info.rssi
+            self._attr_extra_state_attributes = {
+                "source": info.source,
+                "measured_at": (datetime.now(UTC) - timedelta(seconds=age)).isoformat(),
+                "stale": age >= _RSSI_STALE_AFTER,
+            }
+        elif (
+            self._sample_time is not None
+            and now - self._sample_time >= _RSSI_STALE_AFTER
+            and not self._attr_extra_state_attributes["stale"]
+        ):
+            self._attr_extra_state_attributes = {
+                **self._attr_extra_state_attributes,
+                "stale": True,
+            }
+        else:
+            return
+        self.async_write_ha_state()
 
 
 class SteinelPropertySensor(SensorEntity):

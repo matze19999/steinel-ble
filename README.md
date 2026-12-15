@@ -685,6 +685,15 @@ advertisement, `passive_advertisement`, and `device_in_connectable_history`.
 History presence is not proof of a currently usable path. The advertised
 `source` is a scanner's sighting, not confirmation of the chosen GATT backend.
 
+The **Bluetooth advertisement signal** diagnostic sensor is disabled by
+default. When enabled on the device page, it reads Home Assistant's cached
+connectable advertisement every 30 seconds. It shows the last RSSI in dBm,
+the scanner source, and the original measurement time. The `stale` attribute
+marks readings at least three minutes old. The last reading remains visible
+when no newer advertisement is cached. This sensor reflects advertisements
+received by the scanner. Mesh availability and an active GATT link's signal
+strength are independent of this value.
+
 For detailed backend selection, temporarily enable these additional loggers
 under `logger.logs` and capture one STEINEL reload:
 

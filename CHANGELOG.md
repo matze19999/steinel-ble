@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0
+
+- Add an optional Bluetooth advertisement signal diagnostic sensor (#10).
+  It reads Home Assistant's connectable advertisement cache, shows RSSI,
+  scanner source and measurement time, and marks readings at least three
+  minutes old as stale. It is disabled by default and sends no Bluetooth requests.
+- Load the English translation catalog from `translations/en.json` so Home
+  Assistant can use it for this custom integration.
+
 ## 0.13.2
 
 - If the Spot DUO SC model list times out, try binding the standard Sensor

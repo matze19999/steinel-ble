@@ -122,6 +122,16 @@
         "name": "Reachability"
       }
     },
+    "sensor": {
+      "advertisement_signal": {
+        "name": "Bluetooth advertisement signal",
+        "state_attributes": {
+          "source": {"name": "Scanner source"},
+          "measured_at": {"name": "Measured at"},
+          "stale": {"name": "Stale reading"}
+        }
+      }
+    },
     "light": {
       "light": {
         "name": "Light"

@@ -122,6 +122,16 @@
         "name": "Erreichbarkeit"
       }
     },
+    "sensor": {
+      "advertisement_signal": {
+        "name": "Bluetooth-Signalstärke",
+        "state_attributes": {
+          "source": {"name": "Scannerquelle"},
+          "measured_at": {"name": "Messzeitpunkt"},
+          "stale": {"name": "Veralteter Messwert"}
+        }
+      }
+    },
     "light": {
       "light": {
         "name": "Licht"

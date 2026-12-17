@@ -292,12 +292,10 @@ appear once a valid report arrives.
 
 This follows wehape1808's report in #10 for product **7586**, firmware **8.1.29**,
 advertised as `X-LED Home`. The exact retail SKU was not independently verified.
-The contributor's hardware tests used locally extended v0.10.1 platforms and a
-modified Pi proxy, so they do not establish validation of an unmodified
-release or isolate a proxy lifecycle defect. The final upstream fallback
-needs a hardware retest. The proposed RSSI age/source diagnostic is a separate
-follow-up: advertisement age, scanner presence and Mesh connection health
-describe different things and must not silently refresh a cached measurement.
+In a retest with v0.14.0 and Home Assistant 2026.12.2, the stock sensor
+platforms reported 2000 lx and a complete motion `off → on → off` cycle.
+The installation still used a locally patched Raspberry Pi proxy.
+[Hardware report](https://github.com/matze19999/steinel-ble/issues/10#issuecomment-7812949658)
 
 ### L 270 SC (product 7643)
 
@@ -693,6 +691,15 @@ marks readings at least three minutes old. The last reading remains visible
 when no newer advertisement is cached. This sensor reflects advertisements
 received by the scanner. Mesh availability and an active GATT link's signal
 strength are independent of this value.
+
+The v0.14.0 hardware test on product 7586 confirmed that the sensor reported
+the Raspberry Pi 4 as its scanner and that `measured_at` advanced with new
+readings. A local entity-registry migration preserved the previous entity
+ID and activation. The test used the release's RSSI measurement code. The
+two recorded samples were about 16 and 26 seconds old. The transition at
+180 seconds is covered by an automated test and still awaits a hardware
+observation.
+[Hardware report](https://github.com/matze19999/steinel-ble/issues/10#issuecomment-7812949658)
 
 For detailed backend selection, temporarily enable these additional loggers
 under `logger.logs` and capture one STEINEL reload:

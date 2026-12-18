@@ -324,6 +324,34 @@ reported LC-setting resets and a lamp remaining on after reconnection are not
 confirmed fixed by this change; the integration does not automatically rewrite
 L 270 main/basic light settings or thresholds from remembered HA values.
 
+### Control an existing Mesh group
+
+Start by importing one reachable lamp from the existing Mesh. In the export
+JSON, find the group's `name` and `address` in the `groups` list. Set that
+address in **Configure → Mesh group address** (`C000` to `FEFF`, hexadecimal)
+to add a group light. Use the existing AppKey shared by the subscribed lamp
+models. The group light sends Generic OnOff, or Light Lightness when you
+specify a brightness. Members must be subscribed to the group for the
+corresponding model. The integration uses the existing subscriptions and
+shows an assumed group state. Test on/off and the existing wall switch before
+adding automations. LC and motion mode settings have separate controls.
+
+For a Netatmo outdoor camera, use the garage camera's **Detected a human** and
+**Detected a vehicle** device triggers and target the group light. Before
+adding a timed off action, check what the lamps do after a group on command
+and whether the action would turn off a manually selected continuous light.
+The group state represents the last command sent by Home Assistant.
+[Netatmo device triggers](https://www.home-assistant.io/integrations/netatmo/#device-triggers)
+
+Home Assistant can use several active ESPHome Bluetooth proxies. Place one
+within BLE range of a lamp in each building that needs a local connection.
+On routed networks, add the ESPHome device by IP if discovery is unavailable.
+An ESPHome proxy lets Home Assistant reach the local lamp over IP. Delivery
+from that lamp to the other group members still depends on the native Mesh
+radio path. A group that spans disconnected radio areas needs a local entry
+and a group command in each area.
+[Home Assistant Bluetooth](https://www.home-assistant.io/connectivity/bluetooth/#bluetooth-proxies) · [ESPHome setup](https://www.home-assistant.io/integrations/esphome/#configuration)
+
 ### L 830 SC and Mesh groups (PR #8)
 
 The L 830 SC (product 6939) exposes its daylight sensor as a plain SIG Sensor
@@ -331,14 +359,6 @@ Server on the fourth element. The integration reads it with SIG Sensor Get.
 Operating modes include automatic, semi-automatic, switch mode, Nightmatic
 and sensor Nightmatic. A Generic OnPowerUp selector is also available on
 lamps exposing the corresponding bound model.
-
-In *Configure*, an optional **Mesh group address** (`C000` to `FEFF`, hexadecimal)
-adds a group light. Use a group already configured in the STEINEL app; this
-option does not create group subscriptions. Commands reach subscribed lamps
-through the connected proxy and are repeated with the same transaction ID.
-The group light shows an assumed state because group messages have no
-acknowledgement from every member. Normal lamp/group off commands do not
-explicitly enable or disable LC or motion automation.
 
 The optional **Second lamp via Mesh** address is the other lamp's primary
 unicast address, not its Bluetooth MAC or the HA sender address. This is

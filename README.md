@@ -211,6 +211,23 @@ If the reset window was missed, remove or reload the failed integration entry
 and repeat the power-cycle procedure. Do not open the STEINEL app during this
 process.
 
+### Firmware migration from Smart Remote
+
+If the migration reports `DFU WriteFailed`, check which app can still see
+the lamp. STEINEL's Smart Remote release notes describe an in-app retry
+for products listed in **DFU mode** after a failed update. If STEINEL
+Connect lists the lamp as `SfuTg` under **More → Update firmware**, the
+manufacturer's migration guide identifies that entry as ready for the
+final update in Connect.
+[Smart Remote release notes](https://apps.apple.com/gb/app/steinel-smartremote/id1030890617) · [STEINEL migration guide](https://www.steinel.de/out/pictures/ddmedia/ls-quickstart-connect-app-wechsel-von-smart-remote-app-de-en.pdf#page=2)
+
+A passive BLE scan can record the advertised name and service UUIDs for
+comparison with a working lamp. Firmware recovery uses STEINEL's app or
+technical support. If the lamp is
+missing from both app update screens or the retry fails, send support the
+article number, app and phone OS versions, and the step that failed.
+[ESPHome BLE scan diagnostics](https://esphome.io/components/binary_sensor/ble_presence/#setting-up-devices) · [STEINEL technical support](https://www.steinel-france.fr/service/contact/)
+
 ## Options and diagnostics
 
 ### Lamp settings

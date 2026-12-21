@@ -222,11 +222,19 @@ final update in Connect.
 [Smart Remote release notes](https://apps.apple.com/gb/app/steinel-smartremote/id1030890617) · [STEINEL migration guide](https://www.steinel.de/out/pictures/ddmedia/ls-quickstart-connect-app-wechsel-von-smart-remote-app-de-en.pdf#page=2)
 
 A passive BLE scan can record the advertised name and service UUIDs for
-comparison with a working lamp. Firmware recovery uses STEINEL's app or
-technical support. If the lamp is
-missing from both app update screens or the retry fails, send support the
-article number, app and phone OS versions, and the step that failed.
-[ESPHome BLE scan diagnostics](https://esphome.io/components/binary_sensor/ble_presence/#setting-up-devices) · [STEINEL technical support](https://www.steinel-france.fr/service/contact/)
+comparison with a working lamp. `DfuTarg` with Secure DFU (`0xFE59`) is
+consistent with a Nordic bootloader in update mode. The name is shared by
+different products. If the affected lamps have separate power switches,
+check whether the advertisement disappears and returns with each lamp.
+Only switch power while no firmware update is running.
+[Nordic bootloader name](https://devzone.nordicsemi.com/f/nordic-q-a/61651/changing-dfutarg-name-in-bootloader) · [Secure DFU service](https://docs.nordicsemi.com/r/bundle/nrf5_sdk_v14.1.0/page/lib_dfu_transport_ble.html?contentId=f7GupU_q4iCQzg7c1bkI5w)
+
+If the lamp is missing from both app update screens or the retry fails,
+ask STEINEL support about recovery or service for the exact article number.
+Include app and phone OS versions, the step that failed, and any advertised
+name and service UUIDs. The Home Assistant integration requires the lamp
+to run its Mesh firmware.
+[STEINEL technical support](https://www.steinel-france.fr/service/contact/)
 
 ## Options and diagnostics
 

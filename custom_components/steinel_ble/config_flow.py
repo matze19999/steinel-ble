@@ -35,6 +35,7 @@ from .const import (
     CONF_LIGHT_POLL_INTERVAL,
     CONF_MODEL_SCHEMA_VERSION,
     CONF_NET_KEY,
+    CONF_POLL_LIGHT_LC,
     CONF_POLL_OBSERVED_SENSORS,
     CONF_PRODUCT_ID,
     CONF_PROVISION_ATTEMPTS,
@@ -471,6 +472,10 @@ class SteinelOptionsFlow(OptionsFlow):
                             CONF_LIGHT_POLL_INTERVAL, DEFAULT_LIGHT_POLL_INTERVAL
                         ),
                     ): number(0, 3600, 5),
+                    vol.Required(
+                        CONF_POLL_LIGHT_LC,
+                        default=options.get(CONF_POLL_LIGHT_LC, True),
+                    ): BooleanSelector(),
                     **(
                         {
                             vol.Required(

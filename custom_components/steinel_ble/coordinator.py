@@ -51,6 +51,7 @@ from .const import (
     CONF_MODEL_SCHEMA_VERSION,
     CONF_NET_KEY,
     CONF_NODE_STATE,
+    CONF_POLL_LIGHT_LC,
     CONF_POLL_OBSERVED_SENSORS,
     CONF_PRODUCT_ID,
     CONF_PROVISION_ATTEMPTS,
@@ -175,6 +176,7 @@ class SteinelCoordinator:
         self.lc_modes: dict[tuple[int, bool], bool] = {}
         self.lc_actions: dict[str, dict[str, Any]] = {}
         self.sensor_reads: dict[str, dict[str, Any]] = {}
+        self.sensor_property_reads: dict[str, dict[str, dict[str, Any]]] = {}
         self.sensor_model_discovery: dict[str, Any] = {}
         self.sensor_settings: dict[tuple[int, int], bytes] = {}
         self.l810_profile: int | None = None
@@ -1103,6 +1105,7 @@ class SteinelCoordinator:
         node = self.node
         errors: list[str] = []
         primaries = set(self.node_primaries)
+        read_lc = reason != "poll" or self._option(CONF_POLL_LIGHT_LC, True)
         for element in self.all_elements:
             if address is not None and element.address != address:
                 continue
@@ -1120,8 +1123,6 @@ class SteinelCoordinator:
             )
             if not is_light:
                 continue
-            record = self.light_state_reads.setdefault(f"{element.address:04x}", {})
-            record.update(last_attempt=datetime.now(UTC), reason=reason, errors={})
             queries = []
             if (
                 MODEL_GENERIC_ONOFF_SERVER in element.sig_models
@@ -1134,8 +1135,19 @@ class SteinelCoordinator:
                 queries.append((OP_LIGHT_CTL_GET, OP_LIGHT_CTL_STATUS))
             if MODEL_LIGHT_HSL_SERVER in element.sig_models:
                 queries.append((OP_LIGHT_HSL_GET, OP_LIGHT_HSL_STATUS))
-            if MODEL_LIGHT_LC_SERVER in element.sig_models:
+            if read_lc and MODEL_LIGHT_LC_SERVER in element.sig_models:
                 queries.append((OP_LIGHT_LC_ONOFF_GET, OP_LIGHT_LC_ONOFF_STATUS))
+            if not queries:
+                continue
+            key = f"{element.address:04x}"
+            record = {
+                **self.light_state_reads.get(key, {}),
+                "last_attempt": datetime.now(UTC),
+                "reason": reason,
+                "errors": {},
+                "completed": False,
+            }
+            self.light_state_reads[key] = record
             for opcode, response in queries:
                 if reason == "poll" and (
                     self._light_commands
@@ -1188,6 +1200,7 @@ class SteinelCoordinator:
                         element.address,
                         exc_info=True,
                     )
+            record["completed"] = True
         if strict and errors:
             raise HomeAssistantError(
                 "Light state refresh incomplete: " + "; ".join(errors)
@@ -2717,23 +2730,33 @@ class SteinelCoordinator:
                     and name in self.sensor_properties.get(address_text, [])
                 ):
                     continue
+                record: dict[str, Any] = {
+                    "attempted_at": datetime.now(UTC),
+                    "confirmed": False,
+                }
+                element_reads = self.sensor_property_reads.setdefault(
+                    f"{address:04x}", {}
+                )
+                element_reads[name] = record
                 try:
-                    raw = await self.async_get_sensor(int(address_text), property_id)
-                except Exception:
+                    raw = await self.async_get_sensor(address, property_id)
+                except Exception as err:
+                    record["error"] = str(err) or type(err).__name__
                     _LOGGER.debug(
                         "Sensor property 0x%04X read failed for element 0x%04X",
                         property_id,
-                        int(address_text),
+                        address,
                         exc_info=True,
                     )
                     continue
+                record.update(confirmed=True, received_at=datetime.now(UTC))
                 value = decode_sensor_value(name, raw)
-                self.sensor_values[int(address_text), name] = value
+                self.sensor_values[address, name] = value
                 if (
                     name == "illuminance"
                     and value.value is not None
                     and (str(self.entry.data.get(CONF_PRODUCT_ID)) == "7801")
-                    and (int(address_text) == self.entry.data[CONF_UNICAST_ADDRESS] + 3)
+                    and (address == self.entry.data[CONF_UNICAST_ADDRESS] + 3)
                     and (not self._light_commands)
                 ):
                     try:

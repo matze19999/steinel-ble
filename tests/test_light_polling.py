@@ -99,6 +99,34 @@ def test_unsolicited_generic_status_cannot_overwrite_lc_state(lamp):
     assert coordinator.is_on[10] is False
 
 
+def test_lc_poll_opt_out_keeps_primary_polling_and_explicit_lc_reads(lamp):
+    coordinator, physical, _ = lamp
+    coordinator.elements[1].sig_models.add(0x1000)
+    coordinator.entry.options["poll_light_lc"] = False
+    physical["level"] = 0
+
+    async def run():
+        await coordinator._async_poll_light_states()
+        assert coordinator.is_on == {10: False, 11: True}
+        assert {call.args[0] for call in coordinator.node.request.await_args_list} == {
+            10
+        }
+        assert coordinator.light_state_reads["000a"]["completed"]
+        assert "000b" not in coordinator.light_state_reads
+
+        await coordinator._async_refresh_light_states(11)
+        assert coordinator.light_state_reads["000b"]["reason"] == "startup"
+        await coordinator.async_refresh_light_states(11)
+        assert coordinator.light_state_reads["000b"]["reason"] == "manual"
+        assert coordinator.is_on[11] is False
+
+    asyncio.run(run())
+    lc_calls = [
+        c.args for c in coordinator.node.request.await_args_list if c.args[0] == 11
+    ]
+    assert lc_calls == [(11, 0x8299, b"", 0x829C)] * 2
+
+
 @pytest.mark.parametrize(
     "condition",
     [
@@ -229,6 +257,7 @@ def test_read_in_flight_cannot_steal_a_command_ack_and_yields_afterward(lamp):
     async def run():
         poll = asyncio.create_task(coordinator._async_poll_light_states())
         await entered.wait()
+        assert not coordinator.light_state_reads["000a"]["completed"]
         command = asyncio.create_task(coordinator.async_set_light(10, on=False))
         await asyncio.sleep(0)
         assert opcodes == [0x8201]

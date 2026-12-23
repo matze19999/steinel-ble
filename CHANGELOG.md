@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1
+
+- Let an entry skip background Light LC controller reads while continuing
+  to poll its other light models (#12). LC polling is on by default.
+- Report whether the latest light refresh completed and record scheduled
+  sensor-property replies and timeouts in diagnostics.
+
 ## 0.14.0
 
 - Add an optional Bluetooth advertisement signal diagnostic sensor (#10).

@@ -159,6 +159,27 @@ def test_polled_motion_clears_and_rejects_unrelated_vendor_replies(sensors):
     asyncio.run(run())
 
 
+def test_scheduled_property_diagnostics_report_timeout_and_next_reply(sensors):
+    coordinator = sensors.coordinator
+    coordinator.async_get_sensor = AsyncMock(side_effect=[TimeoutError(), b"\x00"])
+
+    async def run():
+        await coordinator._async_poll_sensors()
+        failed = coordinator.sensor_property_reads["000c"]["motion"]
+        assert failed["error"] == "TimeoutError"
+        assert failed["confirmed"] is False
+        assert (12, "motion") not in coordinator.sensor_values
+
+        await coordinator._async_poll_sensors()
+        succeeded = coordinator.sensor_property_reads["000c"]["motion"]
+        assert succeeded["confirmed"] is True
+        assert succeeded["received_at"] >= succeeded["attempted_at"]
+        assert "error" not in succeeded
+        assert coordinator.sensor_values[12, "motion"].value is False
+
+    asyncio.run(run())
+
+
 def test_concurrent_property_reads_accept_only_their_own_record(sensors):
     async def run():
         reads = [

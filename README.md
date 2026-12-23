@@ -426,6 +426,11 @@ queries can extend a cycle. Read timeouts preserve the last confirmed state.
 Light commands take priority between queries. Background reads use an
 existing connection and do not wake a node disconnected by the idle option.
 
+If the Light LC controller repeatedly times out, turn off **Poll Light LC
+controller state in the background** for that entry. The main light's other
+models still poll. Startup and explicit refreshes can still query Light LC.
+The Light LC Light OnOff Get (`0x8299`) uses its own five-second read timeout.
+
 To read a specific light immediately, use *Developer tools → Actions*:
 
 ```yaml
@@ -441,8 +446,10 @@ an assumed state and are not actively queried as a group.
 
 Device diagnostics include `runtime.light_state_reads`, keyed by element
 address, with the last attempt/success, reason (`startup`, `poll`, `manual`)
-and errors per Get opcode. Debug logs identify successful reads and missing
-replies, which helps compare a complete motion/dimming/off cycle with HA.
+and errors per Get opcode. The `completed` flag shows whether the latest set
+of reads reached its end, including any timeouts. Debug logs identify
+successful reads and missing replies, which helps compare a complete
+motion/dimming/off cycle with HA.
 
 ### Explicit native automation actions
 
@@ -496,6 +503,12 @@ keeps the light off. `runtime.sensor_reads` contains timestamps, property IDs,
 raw Sensor Status payloads and errors; `sensor_values`/`sensor_raw_values`
 show the existing decoder's results. If the motion properties are absent,
 no movement is invented from the lamp's on/off state.
+
+`runtime.sensor_property_reads` reports the latest attempt, reply and error
+for each scheduled property read by element. `runtime.sensor_reads` records
+unfiltered SIG Sensor Gets such as those from **Read sensor values**. The
+polling property list describes the configured plan. A confirmed diagnostic
+reply and a decoded value show what the lamp actually returned.
 
 On a locally provisioned Spot DUO SC (product 6994, firmware 9.1.27), v0.13.2
 found two SIG Sensor Servers after the model list timed out. A startup read

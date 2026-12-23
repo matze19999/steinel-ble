@@ -74,6 +74,7 @@
           "sensor_interval": "Sensor-Abfrageintervall (Sekunden)",
           "poll_observed_sensors": "Zusätzlich erkannte SIG-Sensorwerte abfragen (zusätzlicher Bluetooth-Verkehr)",
           "light_poll_interval": "Lichtzustand-Abfrageintervall (Sekunden; 0 deaktiviert)",
+          "poll_light_lc": "Zustand der LC-Lichtsteuerung im Hintergrund abfragen",
           "direct_light_publication": "Direkte Lichtmeldungen an HA nur bei leerem Mesh-Publikationsziel (ändert die Lampenkonfiguration)",
           "publication_app_key_index": "Beim Import gewählter AppKey-Index (für direkte Meldungen erforderlich)",
           "restore_brightness": "Gespeicherte Helligkeit nach Einschalten wiederherstellen",

@@ -74,6 +74,7 @@
           "sensor_interval": "Sensor polling interval (seconds)",
           "poll_observed_sensors": "Poll additionally learned SIG sensor values (extra Bluetooth traffic)",
           "light_poll_interval": "Light state polling interval (seconds; 0 disables)",
+          "poll_light_lc": "Poll Light LC controller state in the background",
           "direct_light_publication": "Send direct light updates to HA only if the Mesh publication target is empty (changes the lamp configuration)",
           "publication_app_key_index": "AppKey index selected during import (required for direct updates)",
           "restore_brightness": "Restore remembered brightness after turning on",

@@ -24,6 +24,7 @@ def device(integration, product=7801):
     result._notify = Mock()
     result.sensor_settings = {}
     result.sensor_values = {}
+    result.sensor_property_reads = {}
     result.lc_modes = {}
     result._light_commands = 0
     result._shutting_down = False
